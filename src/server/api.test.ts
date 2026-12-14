@@ -200,3 +200,57 @@ test("a stale subject delete cannot race a lesson into an orphaned state", async
 		data: { subjects: [example], lessons: [item] },
 	});
 });
+
+test("D1 rejects future attendance, preserves the winning mark and requires an explicit reset", async () => {
+	await start();
+	await write(payload(0));
+	const item = {
+		id: crypto.randomUUID(),
+		subjectId: example.id,
+		date: "9999-10-12",
+		start: "08:00",
+		end: "09:00",
+		location: "Room 1",
+		course: "own",
+		status: "confirmed",
+		units: 2,
+	} as const;
+	const mark = {
+		kind: "setAttendance",
+		id: item.id,
+		value: { status: "partial", creditedUnits: null },
+	} as const;
+	expect(
+		(await write(payload(1, { kind: "addLesson", value: item }))).status,
+	).toBe(200);
+	expect((await write(payload(2, mark))).status).toBe(422);
+	const past = { ...item, date: "2001-12-01" };
+	expect(
+		(await write(payload(2, { kind: "editLesson", value: past }))).status,
+	).toBe(200);
+	expect(
+		(
+			await write(
+				payload(3, { ...mark, value: { status: "partial", creditedUnits: 3 } }),
+			)
+		).status,
+	).toBe(422);
+	const actions = await Promise.all(
+		[mark, { ...mark, value: { status: "present" } } as const].map((value) =>
+			write(payload(3, value)),
+		),
+	);
+	expect(actions.map((r) => r.status).sort()).toEqual([200, 409]);
+	const committed = await actions.find((r) => r.ok)?.json();
+	const remove = { kind: "removeLesson", id: item.id } as const;
+	expect((await write(payload(4, remove))).status).toBe(422);
+	expect(
+		(await write(payload(4, { kind: "editLesson", value: item }))).status,
+	).toBe(422);
+	await start();
+	expect(await read()).toEqual(committed);
+	expect((await read()).data.records).toHaveLength(1);
+	expect((await write(payload(4, { ...mark, value: null }))).status).toBe(200);
+	expect((await write(payload(5, remove))).status).toBe(200);
+	expect((await read()).data).toEqual({ ...emptyTerm(), subjects: [example] });
+}, 20000);

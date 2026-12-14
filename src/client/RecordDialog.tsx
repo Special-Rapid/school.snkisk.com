@@ -25,6 +25,9 @@ type Props = EditorProps & {
 	onInvalid: () => void;
 	conflictDescription: (value: Snapshot) => string | null;
 	submitLabel: string;
+	compact?: boolean;
+	disableUnchanged?: boolean;
+	canResume?: (latest: Snapshot) => boolean;
 };
 
 export function RecordDialog({
@@ -39,6 +42,9 @@ export function RecordDialog({
 	onInvalid,
 	conflictDescription,
 	submitLabel,
+	compact,
+	disableUnchanged,
+	canResume,
 }: Props) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const prompt = useRef<HTMLDivElement>(null);
@@ -119,6 +125,7 @@ export function RecordDialog({
 	return (
 		<dialog
 			ref={dialog}
+			className={compact ? s.compact : undefined}
 			aria-labelledby="editor-title"
 			onCancel={(e) => {
 				e.preventDefault();
@@ -205,7 +212,7 @@ export function RecordDialog({
 									<button type="button" onClick={() => onClose(latest)}>
 										最新の一覧に戻る
 									</button>
-									{saved && (
+									{saved && latest && (canResume?.(latest) ?? true) && (
 										<button
 											type="button"
 											onClick={() => {
@@ -251,7 +258,7 @@ export function RecordDialog({
 						<button
 							type="submit"
 							className={s.save}
-							disabled={busy || (!dirty && !!deletion)}
+							disabled={busy || (!dirty && (!!deletion || !!disableUnchanged))}
 						>
 							<Save size={18} />
 							{busy ? "保存中…" : submitLabel}

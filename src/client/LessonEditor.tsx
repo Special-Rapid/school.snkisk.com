@@ -53,7 +53,8 @@ type Props = EditorProps & {
 	subjectId?: string;
 };
 export function LessonEditor({ record, date, subjectId, ...props }: Props) {
-	const { subjects, lessons } = props.base.data;
+	const { subjects, lessons, records } = props.base.data;
+	const locked = !!record && records.some((r) => r.lessonId === record.id);
 	const [id] = useState(() => record?.id ?? crypto.randomUUID());
 	const initial = values(date, subjectId || subjects[0]?.id || "", record);
 	const [draft, setDraft] = useState(initial);
@@ -98,6 +99,7 @@ export function LessonEditor({ record, date, subjectId, ...props }: Props) {
 			id: key,
 			value: draft[key],
 			required: key !== "location",
+			disabled: locked && key !== "location",
 			"aria-invalid": show,
 			"aria-describedby": show ? `${key}-error` : undefined,
 		};
@@ -152,6 +154,9 @@ export function LessonEditor({ record, date, subjectId, ...props }: Props) {
 				record
 					? {
 							action: { kind: "removeLesson", id },
+							blocked: locked
+								? "出欠が記録されています。場所の訂正以外は、出欠を未確認に戻してから行ってください。"
+								: undefined,
 							label: `${summary(props.base.data, record)} の予定を削除しますか？ この操作は取り消せません。`,
 						}
 					: undefined
@@ -161,13 +166,19 @@ export function LessonEditor({ record, date, subjectId, ...props }: Props) {
 				setValidate(true);
 				document.getElementById(keys.find(invalid) ?? "subjectId")?.focus();
 			}}
+			canResume={(latest) =>
+				!record || !latest.data.records.some((r) => r.lessonId === id) || locked
+			}
 			conflictDescription={(latest) => {
 				if (!record)
 					return latest.data.subjects.length
 						? "最新の科目と予定を確認してから追加できます。"
 						: null;
 				const saved = latest.data.lessons.find((item) => item.id === id);
-				return saved ? `保存済み　${summary(latest.data, saved)}` : null;
+				const recorded = latest.data.records.some((r) => r.lessonId === id);
+				return saved
+					? `保存済み　${summary(latest.data, saved)}${recorded ? " ／ 出欠記録あり" : ""}`
+					: null;
 			}}
 		>
 			<div className={c.form}>
@@ -208,7 +219,7 @@ export function LessonEditor({ record, date, subjectId, ...props }: Props) {
 				<p className={c.note}>
 					時刻は日本時間です。単位時間は学校の時間割に合わせて入力してください。
 				</p>
-				{own && current && (
+				{!locked && own && current && (
 					<p className={c.guide}>
 						{draft.status === "cancelled"
 							? "中止にしても科目の実施時間は変わりません。必要に応じて科目も編集してください。"

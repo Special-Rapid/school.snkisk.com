@@ -1,8 +1,9 @@
-import { BookOpen, CalendarDays, Monitor } from "lucide-react";
+import { BookOpen, CalendarDays, ClipboardCheck, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { japanTime } from "../domain/lesson";
 import { type Change, type Snapshot, termName } from "../domain/term";
+import { AttendanceEditor, AttendanceList } from "./Attendance";
 import { LessonEditor } from "./LessonEditor";
 import { type CalendarView, Schedule } from "./Schedule";
 import { SubjectEditor, SubjectList } from "./Subjects";
@@ -10,6 +11,7 @@ import { readTerm } from "./storage";
 import s from "./subject.module.css";
 
 type Editor =
+	| { kind: "attendance"; id: string }
 	| { kind: "subject"; id?: string }
 	| { kind: "lesson"; id?: string; date: string; subjectId?: string };
 const pages = [
@@ -19,10 +21,11 @@ const pages = [
 		title: "スクーリング予定",
 		Icon: CalendarDays,
 	},
+	{ id: "attendance", label: "出欠", title: "出欠管理", Icon: ClipboardCheck },
 	{ id: "subjects", label: "科目", title: "履修科目", Icon: BookOpen },
 ];
 function currentPage() {
-	return pages.find((p) => p.id === location.hash.slice(1)) ?? pages[1];
+	return pages.find((p) => p.id === location.hash.slice(1)) ?? pages[2];
 }
 function useClock() {
 	const [now, setNow] = useState(() => japanTime());
@@ -44,6 +47,8 @@ function useClock() {
 }
 function success(change: Change) {
 	switch (change.kind) {
+		case "setAttendance":
+			return change.value ? "出欠を保存しました" : "未確認に戻しました";
 		case "addLesson":
 			return "予定を追加しました";
 		case "editLesson":
@@ -105,6 +110,10 @@ function App() {
 		const timer = window.setTimeout(() => setNotice(""), 3500);
 		return () => window.clearTimeout(timer);
 	}, [notice]);
+	const marking =
+		editor?.kind === "attendance"
+			? base?.data.lessons.find((item) => item.id === editor.id)
+			: undefined;
 	function close(updated?: Snapshot, change?: Change) {
 		if (updated) setBase(updated);
 		if (change?.kind === "addLesson" || change?.kind === "editLesson") {
@@ -181,6 +190,21 @@ function App() {
 								record={base.data.lessons.find((x) => x.id === editor.id)}
 								date={editor.date}
 								subjectId={editor.subjectId}
+							/>
+						)}
+						{page.id === "attendance" && (
+							<AttendanceList
+								data={base.data}
+								now={now}
+								edit={(item) => setEditor({ kind: "attendance", id: item.id })}
+							/>
+						)}
+						{marking && (
+							<AttendanceEditor
+								item={marking}
+								base={base}
+								onClose={close}
+								onRefresh={setBase}
 							/>
 						)}
 						{page.id === "subjects" && (

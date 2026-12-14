@@ -23,15 +23,17 @@ export function LessonRow({
 	item,
 	name,
 	onClick,
+	outcome,
 }: {
 	item: Lesson;
 	name: string;
 	onClick: () => void;
+	outcome?: { status: string; label: string };
 }) {
 	return (
 		<button type="button" className={c.row} onClick={onClick}>
 			<span className={c.when}>
-				<time dateTime={item.date}>{dayLabel(item.date, false)}</time>
+				<time dateTime={item.date}>{dayLabel(item.date, !!outcome)}</time>
 				<span>
 					{item.start}〜{item.end}
 				</span>
@@ -48,8 +50,8 @@ export function LessonRow({
 					</span>
 				)}
 			</span>
-			<span className={c.state} data-status={item.status}>
-				{statusName(item.status, item.course)}
+			<span className={c.state} data-status={outcome?.status ?? item.status}>
+				{outcome?.label ?? statusName(item.status, item.course)}
 			</span>
 			<ChevronRight size={18} />
 		</button>

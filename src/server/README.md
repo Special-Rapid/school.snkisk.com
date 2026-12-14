@@ -40,3 +40,13 @@ A tentative lesson can overlap another course while the learner is deciding.
 Confirmed lessons cannot overlap. A second copy of a slot for the same
 subject and course is rejected even if the original was cancelled. Units
 are positive whole school units entered separately from Japan local times.
+
+## Attendance invariants
+
+Store at most one attendance record per confirmed lesson. An absent record
+means unconfirmed. The server checks the end of class in Japan time before
+accepting attendance. Full attendance credits all units and absence credits
+zero. For partial attendance, a null credit is pending and zero is an
+explicit result. Either can be corrected later. Only a location correction
+is allowed on a recorded lesson. Clear attendance explicitly before moving,
+cancelling or deleting the lesson. The same revision check covers each edit.

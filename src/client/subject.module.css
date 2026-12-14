@@ -551,3 +551,11 @@ button.subjectRow:hover:enabled {
 		font-size: 1.375rem;
 	}
 }
+
+dialog.compact {
+	max-width: 548px;
+	container-type: inline-size;
+}
+.actions p {
+	flex: 1 1 17rem;
+}

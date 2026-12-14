@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { byTime, lesson } from "./lesson.ts";
+import { attendance, canCorrectLocation, timing } from "./attendance.ts";
+import { byTime, japanTime, lesson } from "./lesson.ts";
 import { subject, units } from "./subject.ts";
 
 export const termId = "2026-fall";
@@ -8,6 +9,9 @@ const contents = z.strictObject({
 	format: z.literal(1),
 	subjects: z.array(subject),
 	lessons: z.array(lesson).default([]),
+	records: z
+		.array(z.strictObject({ lessonId: z.uuid(), value: attendance }))
+		.default([]),
 });
 export type Term = z.infer<typeof contents>;
 export const termData = contents.refine((term) => !termProblem(term));
@@ -19,7 +23,7 @@ export const snapshot = z.strictObject({
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export function emptyTerm(): Term {
-	return { format: 1, subjects: [], lessons: [] };
+	return { format: 1, subjects: [], lessons: [], records: [] };
 }
 
 const change = z.discriminatedUnion("kind", [
@@ -29,6 +33,11 @@ const change = z.discriminatedUnion("kind", [
 	z.strictObject({ kind: z.literal("addLesson"), value: lesson }),
 	z.strictObject({ kind: z.literal("editLesson"), value: lesson }),
 	z.strictObject({ kind: z.literal("removeLesson"), id: z.uuid() }),
+	z.strictObject({
+		kind: z.literal("setAttendance"),
+		id: z.uuid(),
+		value: attendance.nullable(),
+	}),
 ]);
 export type Change = z.infer<typeof change>;
 export const mutation = z.strictObject({
@@ -40,7 +49,7 @@ export const mutation = z.strictObject({
 export type Mutation = z.infer<typeof mutation>;
 export class InvalidChange extends Error {}
 
-function termProblem({ subjects, lessons }: Term) {
+function termProblem({ subjects, lessons, records }: Term) {
 	if (subjects.length > 100) return "この試作版では100科目まで登録できます。";
 	if (lessons.length > 1000)
 		return "この試作版では予定を1,000件まで登録できます。";
@@ -62,7 +71,7 @@ function termProblem({ subjects, lessons }: Term) {
 		if (!Number.isSafeInteger(required) || !Number.isSafeInteger(scheduled))
 			return overflow;
 	}
-	const ids = new Set<string>(),
+	const ids = new Map<string, Term["lessons"][number]>(),
 		slots = new Set<string>();
 	let lastEnd = "";
 	for (const item of [...lessons].sort(byTime)) {
@@ -77,7 +86,7 @@ function termProblem({ subjects, lessons }: Term) {
 		].join("/");
 		if (ids.has(item.id) || slots.has(slot))
 			return "同じ予定がすでにあります。登録済みの予定を編集してください。";
-		ids.add(item.id);
+		ids.set(item.id, item);
 		slots.add(slot);
 		if (item.status !== "confirmed") continue;
 		if (item.date + item.start < lastEnd)
@@ -91,9 +100,22 @@ function termProblem({ subjects, lessons }: Term) {
 			remaining.set(item.subjectId, available - item.units);
 		}
 	}
+	const marked = new Set<string>();
+	for (const { lessonId, value } of records) {
+		const item = ids.get(lessonId);
+		if (item?.status !== "confirmed" || marked.has(lessonId))
+			return "出欠と予定の対応を確認してください。";
+		marked.add(lessonId);
+		if (
+			value.status === "partial" &&
+			value.creditedUnits !== null &&
+			value.creditedUnits > item.units
+		)
+			return "認定時間は授業の単位時間以下にしてください。";
+	}
 }
 
-function applyChange(term: Term, action: Change): Term {
+function applyChange(term: Term, action: Change, now: string): Term {
 	const { subjects, lessons } = term;
 	switch (action.kind) {
 		case "removeSubject":
@@ -113,6 +135,17 @@ function applyChange(term: Term, action: Change): Term {
 					s.id === action.value.id ? action.value : s,
 				),
 			};
+		case "setAttendance": {
+			const item = lessons.find((l) => l.id === action.id);
+			if (!item || timing(item, now) !== "ended")
+				throw new InvalidChange("出欠は終了した確定授業にのみ記録できます。");
+			const records = term.records.filter((r) => r.lessonId !== item.id);
+			if (action.value)
+				records.push({ lessonId: item.id, value: action.value });
+			else if (records.length === term.records.length)
+				throw new InvalidChange("この授業の出欠はすでに未確認です。");
+			return { ...term, records };
+		}
 		case "addLesson":
 			return { ...term, lessons: [...lessons, action.value] };
 		case "editLesson":
@@ -120,6 +153,14 @@ function applyChange(term: Term, action: Change): Term {
 			const id = action.kind === "editLesson" ? action.value.id : action.id;
 			const record = lessons.find((item) => item.id === id);
 			if (!record) throw new InvalidChange("予定が見つかりません。");
+			if (
+				term.records.some((r) => r.lessonId === id) &&
+				(action.kind === "removeLesson" ||
+					!canCorrectLocation(record, action.value))
+			)
+				throw new InvalidChange(
+					"出欠を未確認に戻すと、予定を変更・削除できます。",
+				);
 			return {
 				...term,
 				lessons:
@@ -130,8 +171,12 @@ function applyChange(term: Term, action: Change): Term {
 		}
 	}
 }
-export function changeTerm(term: Term, action: Change): Term {
-	const updated = applyChange(term, action);
+export function changeTerm(
+	term: Term,
+	action: Change,
+	now = japanTime(),
+): Term {
+	const updated = applyChange(term, action, now);
 	const problem = termProblem(updated);
 	if (problem) throw new InvalidChange(problem);
 	return updated;
