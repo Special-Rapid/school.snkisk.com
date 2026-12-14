@@ -13,7 +13,7 @@ export default defineConfig({
 	},
 	plugins: [
 		{
-			name: "local-subject",
+			name: "local-term",
 			apply: (_, env) => env.command === "serve" && env.mode !== "test",
 			async configureServer(server) {
 				const runtime = new Miniflare({
@@ -26,7 +26,7 @@ export default defineConfig({
 				const api = await localApi(await runtime.getD1Database("DB"));
 				const listener = getRequestListener(api.fetch);
 				server.middlewares.use((req, res, next) => {
-					if (req.url?.split("?")[0] !== "/api/subject") return next();
+					if (!req.url?.startsWith("/api/")) return next();
 					if (!isLocalHost(req.headers.host, req.socket.localPort)) {
 						res.writeHead(403).end();
 						return;

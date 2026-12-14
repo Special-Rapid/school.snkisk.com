@@ -1,31 +1,110 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { saveSubject } from "./storage";
+import { emptyTerm, type Snapshot, termId } from "../domain/term";
+import { prepare, readTerm, reconcile, save } from "./storage";
 
-const input = {
-	name: "Example",
-	requiredUnits: 10,
-	scheduledUnits: 7,
+const base: Snapshot = {
+	id: termId,
 	version: 2,
+	requestId: crypto.randomUUID(),
+	data: emptyTerm(),
 };
+const pending = prepare(base, {
+	kind: "addSubject",
+	value: {
+		id: crypto.randomUUID(),
+		name: "Example",
+		requiredUnits: 10,
+		scheduledUnits: 7,
+		exemptionLimit: null,
+	},
+});
+const stored = pending.expected;
 afterEach(() => vi.unstubAllGlobals());
+
 test.each([
-	[{ ...input, version: 3 }, "saved"],
-	[{ ...input, version: 3, scheduledUnits: 8 }, "conflict"],
-	[input, "failed"],
-	[null, "failed"],
-] as const)("reconciles a lost reply against %j", async (value, state) => {
+	[stored, "saved"],
+	[{ ...stored, requestId: crypto.randomUUID() }, "conflict"],
+	[{ ...stored, version: 4 }, "conflict"],
+	[{ ...stored, data: emptyTerm() }, "conflict"],
+	[base, "failed"],
+	[null, "unknown"],
+] as const)(
+	"reconciles a lost reply against %j without replay",
+	async (value, state) => {
+		const request = vi
+			.fn()
+			.mockRejectedValueOnce(Error("lost"))
+			.mockResolvedValueOnce(Response.json(value));
+		vi.stubGlobal("fetch", request);
+		expect((await save(pending)).state).toBe(state);
+		expect(request.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual([
+			"PUT",
+			"GET",
+		]);
+	},
+);
+
+test("an early read cannot rule out a delayed commit", async () => {
 	const request = vi
 		.fn()
-		.mockRejectedValueOnce(Error("lost"))
-		.mockResolvedValueOnce(Response.json(value));
+		.mockRejectedValueOnce(Error("timeout"))
+		.mockResolvedValueOnce(Response.json(base))
+		.mockResolvedValueOnce(Response.json(stored));
 	vi.stubGlobal("fetch", request);
-	expect((await saveSubject(input)).state).toBe(state);
+	expect(await save(pending)).toMatchObject({
+		state: "failed",
+		message: expect.stringContaining("保存を確認できませんでした"),
+	});
+	expect(await reconcile(pending)).toEqual({ state: "saved", value: stored });
 	expect(request.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual([
 		"PUT",
 		"GET",
+		"GET",
 	]);
 });
-test("never confirms a save if the reconciliation read fails", async () => {
-	vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Error("offline")));
-	await expect(saveSubject(input)).rejects.toThrow("offline");
+
+test("an unresolved save can be checked later without another write", async () => {
+	const request = vi
+		.fn()
+		.mockRejectedValueOnce(Error("lost"))
+		.mockResolvedValueOnce(new Response(null, { status: 503 }))
+		.mockResolvedValueOnce(Response.json(stored));
+	vi.stubGlobal("fetch", request);
+	expect(await save(pending)).toEqual({ state: "unknown", pending });
+	expect(await reconcile(pending)).toEqual({ state: "saved", value: stored });
+	expect(request.mock.calls.map(([, init]) => init.method ?? "GET")).toEqual([
+		"PUT",
+		"GET",
+		"GET",
+	]);
+});
+
+test("reports the saved version after a conflict and keeps the draft unchanged", async () => {
+	const other = {
+		...stored,
+		requestId: crypto.randomUUID(),
+		data: emptyTerm(),
+	};
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 409 }))
+			.mockResolvedValueOnce(Response.json(other)),
+	);
+	expect(await save(pending)).toEqual({ state: "conflict", value: other });
+	expect(pending.request.version).toBe(2);
+	expect(pending.expected.data.subjects).toHaveLength(1);
+});
+
+test("will not treat a missing or invalid term as an empty one", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 404 }))
+			.mockResolvedValueOnce(Response.json({ ...stored, data: { format: 9 } })),
+	);
+	await expect(readTerm()).rejects.toThrow();
+	await expect(readTerm()).rejects.toThrow();
 });
