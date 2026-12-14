@@ -168,3 +168,35 @@ test("D1 commits one concurrent writer, rejects replays and never drops unrelate
 	expect((await write(input)).status).toBe(409);
 	expect(await read()).toEqual(stored);
 }, 20000);
+test("a stale subject delete cannot race a lesson into an orphaned state", async () => {
+	await start();
+	await write(payload(0));
+	const item = {
+		id: crypto.randomUUID(),
+		subjectId: example.id,
+		date: "2026-12-10",
+		start: "08:00",
+		end: "09:00",
+		location: "Room 1",
+		course: "own",
+		status: "confirmed",
+		units: 2,
+	} as const;
+	const schedule = payload(1, { kind: "addLesson", value: item });
+	expect((await write(schedule)).status).toBe(200);
+	const remove = payload(1, { kind: "removeSubject", id: example.id });
+	expect((await write(remove)).status).toBe(409);
+	expect((await write({ ...remove, version: 2 })).status).toBe(422);
+	expect(
+		(
+			await write(
+				payload(2, { kind: "editLesson", value: { ...item, units: 8 } }),
+			)
+		).status,
+	).toBe(422);
+	await start();
+	expect(await read()).toMatchObject({
+		version: 2,
+		data: { subjects: [example], lessons: [item] },
+	});
+});

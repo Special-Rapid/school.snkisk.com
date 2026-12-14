@@ -1,14 +1,55 @@
-import { CalendarDays, Monitor } from "lucide-react";
+import { BookOpen, CalendarDays, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { japanTime } from "../domain/lesson";
 import { type Change, type Snapshot, termName } from "../domain/term";
+import { LessonEditor } from "./LessonEditor";
+import { type CalendarView, Schedule } from "./Schedule";
 import { SubjectEditor, SubjectList } from "./Subjects";
 import { readTerm } from "./storage";
 import s from "./subject.module.css";
 
-type Editor = { kind: "subject"; id?: string };
+type Editor =
+	| { kind: "subject"; id?: string }
+	| { kind: "lesson"; id?: string; date: string; subjectId?: string };
+const pages = [
+	{
+		id: "schedule",
+		label: "予定",
+		title: "スクーリング予定",
+		Icon: CalendarDays,
+	},
+	{ id: "subjects", label: "科目", title: "履修科目", Icon: BookOpen },
+];
+function currentPage() {
+	return pages.find((p) => p.id === location.hash.slice(1)) ?? pages[1];
+}
+function useClock() {
+	const [now, setNow] = useState(() => japanTime());
+	useEffect(() => {
+		let timer: number;
+		function refresh() {
+			window.clearTimeout(timer);
+			setNow(japanTime());
+			timer = window.setTimeout(refresh, 60000 - (Date.now() % 60000) + 25);
+		}
+		refresh();
+		window.addEventListener("focus", refresh);
+		return () => {
+			window.clearTimeout(timer);
+			window.removeEventListener("focus", refresh);
+		};
+	}, []);
+	return now;
+}
 function success(change: Change) {
 	switch (change.kind) {
+		case "addLesson":
+			return "予定を追加しました";
+		case "editLesson":
+			return "予定を更新しました";
+		case "removeLesson":
+			return "予定を削除しました";
 		case "addSubject":
 			return "科目を追加しました";
 		case "editSubject":
@@ -18,6 +59,22 @@ function success(change: Change) {
 	}
 }
 function App() {
+	const [page, setPage] = useState(currentPage);
+	const now = useClock();
+	const today = now.slice(0, 10);
+	const [view, select] = useState<CalendarView>({ month: today.slice(0, 7) });
+	useEffect(() => {
+		function navigate() {
+			setPage(currentPage());
+			window.scrollTo(0, 0);
+			document.querySelector("main")?.focus({ preventScroll: true });
+		}
+		window.addEventListener("hashchange", navigate);
+		return () => window.removeEventListener("hashchange", navigate);
+	}, []);
+	useEffect(() => {
+		document.title = `${page.title} | Schooling Manager`;
+	}, [page]);
 	const [base, setBase] = useState<Snapshot>();
 	const [error, setError] = useState(false);
 	const [editor, setEditor] = useState<Editor>();
@@ -50,6 +107,14 @@ function App() {
 	}, [notice]);
 	function close(updated?: Snapshot, change?: Change) {
 		if (updated) setBase(updated);
+		if (change?.kind === "addLesson" || change?.kind === "editLesson") {
+			const { date, subjectId } = change.value;
+			select({
+				month: date.slice(0, 7),
+				day: date,
+				filter: view.filter === subjectId ? subjectId : undefined,
+			});
+		}
 		setNotice(change ? success(change) : "");
 		setEditor(undefined);
 	}
@@ -64,6 +129,18 @@ function App() {
 						{termName}
 					</span>
 				</div>
+				<nav aria-label="メイン" className={s.navigation}>
+					{pages.map(({ id, label, Icon }) => (
+						<a
+							href={`#${id}`}
+							key={id}
+							aria-current={page.id === id ? "page" : undefined}
+						>
+							<Icon size={21} />
+							{label}
+						</a>
+					))}
+				</nav>
 			</header>
 			<main tabIndex={-1}>
 				{error && (
@@ -77,10 +154,43 @@ function App() {
 				{!base && !error && <p role="status">読み込み中…</p>}
 				{base && (
 					<>
-						<SubjectList
-							subjects={base.data.subjects}
-							edit={(record) => setEditor({ kind: "subject", id: record?.id })}
-						/>
+						{page.id === "schedule" && (
+							<Schedule
+								data={base.data}
+								today={today}
+								view={view}
+								select={select}
+								edit={(date, record) =>
+									setEditor({
+										kind: "lesson",
+										id: record?.id,
+										date,
+										subjectId: base.data.subjects.find(
+											(s) => s.id === view.filter,
+										)?.id,
+									})
+								}
+								addSubject={() => setEditor({ kind: "subject" })}
+							/>
+						)}
+						{editor?.kind === "lesson" && (
+							<LessonEditor
+								base={base}
+								onRefresh={setBase}
+								onClose={close}
+								record={base.data.lessons.find((x) => x.id === editor.id)}
+								date={editor.date}
+								subjectId={editor.subjectId}
+							/>
+						)}
+						{page.id === "subjects" && (
+							<SubjectList
+								subjects={base.data.subjects}
+								edit={(record) =>
+									setEditor({ kind: "subject", id: record?.id })
+								}
+							/>
+						)}
 						{editor?.kind === "subject" && (
 							<SubjectEditor
 								base={base}

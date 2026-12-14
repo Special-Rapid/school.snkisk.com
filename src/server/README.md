@@ -27,3 +27,16 @@ On a lost response, read back and compare revision, ID and expected content.
 Do not replay an old write against a new revision. If another write won,
 preserve the draft, show the current record and require a fresh user decision.
 A failed reconciliation must remain visible until a successful read.
+
+## Schedule invariants
+
+Keep at most 100 subjects and 1,000 lessons in this local term. Subject IDs
+and normalized names are unique. A lesson always references an existing
+subject. Refuse deletion while any lesson, even a cancelled one, refers to it.
+The sum of confirmed lessons in the learner's own course cannot exceed that
+subject's declared schedule. Editing either side checks the same invariant.
+Cancelling releases the slot but leaves the declared total for manual review.
+A tentative lesson can overlap another course while the learner is deciding.
+Confirmed lessons cannot overlap. A second copy of a slot for the same
+subject and course is rejected even if the original was cancelled. Units
+are positive whole school units entered separately from Japan local times.

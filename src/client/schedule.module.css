@@ -1,0 +1,331 @@
+.split {
+	display: grid;
+	grid-template-columns: minmax(0, 0.84fr) minmax(0, 1.16fr);
+	align-items: start;
+	gap: 28px;
+}
+.calendar {
+	padding: 16px 20px 20px;
+	container-type: inline-size;
+}
+.month,
+.legend,
+.legend span,
+.listTitle,
+.filters,
+.place,
+.listTitle h2,
+.dots {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.month {
+	gap: 0;
+	margin-bottom: 16px;
+}
+.month h2 {
+	font-size: 1.125rem;
+}
+button.today,
+.listTitle button,
+.filters button {
+	margin-left: auto;
+	background: none;
+	color: #a6caff;
+	font-size: 0.9375rem;
+	padding: 8px 12px;
+	min-height: 44px;
+}
+.filters button {
+	flex: none;
+}
+.filters select {
+	min-width: 0;
+	padding: 10px 14px;
+	font-size: 0.9375rem;
+	background: #232427;
+}
+.week {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: 4px 1px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+.week > span {
+	font-size: 0.8125rem;
+	color: #babec7;
+	margin-bottom: 4px;
+}
+.week > span:first-child {
+	color: #f3a29c;
+}
+.week > span:nth-child(7) {
+	color: #91bdff;
+}
+button.date {
+	white-space: nowrap;
+	font-size: min(1rem, 10.5cqi);
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	position: relative;
+	min-height: 48px;
+	border-radius: 10px;
+	background: transparent;
+	padding: 4px 0;
+	font-weight: 500;
+}
+button.date[aria-current="date"] {
+	color: #accfff;
+	box-shadow: inset 0 0 0 1px #78b0fe;
+}
+button.date[aria-pressed="true"] {
+	background: #3163ab;
+	color: white;
+	box-shadow: none;
+}
+button.date:focus-visible {
+	outline-offset: -2px;
+	outline-color: #fff;
+}
+.dots {
+	min-height: 6px;
+	gap: 3px;
+}
+.legend {
+	justify-content: center;
+	gap: 12px;
+	flex-wrap: wrap;
+	font-size: 0.8125rem;
+	color: #c8cbd3;
+	margin-top: 16px;
+	border-top: 1px solid #383b40;
+	padding-top: 16px;
+}
+.dots i,
+.legend i {
+	display: block;
+	width: 6px;
+	height: 6px;
+	background: #8cbbff;
+	border-radius: 50%;
+}
+i.pending {
+	background: #ffc389;
+}
+i.cancelled {
+	background: #93969c;
+}
+button.date:hover:enabled {
+	background: #38485e;
+	color: white;
+}
+.listTitle {
+	margin: 20px 0 12px;
+	min-height: 44px;
+	flex-wrap: wrap;
+}
+.listTitle small {
+	color: #c6c8cd;
+	font-size: 0.875rem;
+	font-weight: 400;
+}
+.entry + .entry,
+.row + .row {
+	border-top: 1px solid #3b3d40;
+}
+.entry h3 {
+	background: #292c30;
+	font-size: 0.875rem;
+	color: #ccd1db;
+	padding: 12px 20px;
+	border-radius: 12px 12px 0 0;
+}
+button.row {
+	width: 100%;
+	display: grid;
+	grid-template-columns: 7.5rem minmax(0, 1fr) auto 18px;
+	gap: 8px 12px;
+	text-align: left;
+	padding: 20px;
+	background: transparent;
+	font-weight: 400;
+	font-size: 0.875rem;
+}
+button.row:hover:enabled {
+	color: inherit;
+	background: #2b2d32;
+}
+.when,
+.about {
+	display: grid;
+	gap: 4px;
+	color: #c6c8cd;
+}
+.when time {
+	color: #e3e5e9;
+	font-weight: 500;
+}
+.about strong {
+	font-size: 1.0625rem;
+	font-weight: 600;
+	color: #f8f8fc;
+}
+.place {
+	gap: 5px;
+}
+.state {
+	color: #a3caff;
+	text-align: right;
+	font-size: 0.8125rem;
+	max-width: 7em;
+}
+.state[data-status="cancelled"] {
+	color: #b6b8be;
+}
+.state[data-status="considering"],
+.state[data-status="consulting"] {
+	color: #ffc389;
+}
+.form {
+	display: grid;
+	gap: 20px;
+	container-type: inline-size;
+}
+.pair,
+.times {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 20px;
+}
+.field {
+	min-width: 0;
+}
+.field input {
+	padding: 12px;
+	min-width: 0;
+	min-height: 50px;
+}
+.note,
+.guide,
+.diff {
+	font-size: 0.9375rem;
+	line-height: 1.7;
+	color: #c5c9d1;
+}
+.guide,
+.diff {
+	background: #2b2d32;
+	color: #c5ddff;
+	padding: 14px 16px;
+	border-radius: 12px;
+}
+.diff p:where(:first-child) {
+	color: #c6c8cd;
+}
+.diff p + p {
+	margin-top: 8px;
+}
+@container (max-width: 38rem) {
+	.pair {
+		grid-template-columns: 100%;
+		gap: 16px;
+	}
+	.times {
+		gap: 12px;
+	}
+}
+@container (max-width: 18rem) {
+	.times {
+		grid-template-columns: 100%;
+	}
+	.month {
+		flex-wrap: wrap;
+	}
+	.month h2 {
+		flex-basis: 100%;
+	}
+	.legend {
+		gap: 8px;
+	}
+}
+@media (max-width: 62rem) {
+	.split {
+		grid-template-columns: 100%;
+		gap: 20px;
+	}
+	.listTitle {
+		margin-top: 12px;
+	}
+}
+@media (max-width: 50rem) {
+	.calendar {
+		padding: 12px;
+	}
+	.month {
+		margin-bottom: 8px;
+	}
+	.legend {
+		margin-top: 12px;
+		padding-top: 12px;
+	}
+	button.date {
+		min-height: 44px;
+	}
+	.form {
+		gap: 16px;
+	}
+}
+.list {
+	container-type: inline-size;
+}
+@container (max-width: 29rem) {
+	button.row {
+		grid-template-columns: minmax(0, 1fr) auto 18px;
+		padding: 16px;
+		gap: 8px;
+	}
+	.when {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 4px 8px;
+		grid-column: 1 / 3;
+	}
+	.about {
+		grid-row: 2;
+		grid-column: 1;
+	}
+	.state {
+		grid-row: 2;
+		grid-column: 2;
+	}
+	.row > svg {
+		grid-row: 1 / 3;
+		grid-column: 3;
+	}
+}
+@container (max-width: 18rem) {
+	.filters {
+		flex-wrap: wrap;
+	}
+	.filters button {
+		margin: 0;
+		white-space: normal;
+		flex: auto;
+	}
+	.state {
+		grid-row: 3;
+		grid-column: 1 / 3;
+		text-align: left;
+		max-width: none;
+	}
+	.about {
+		grid-column: 1 / 3;
+	}
+	.dots {
+		gap: 1px;
+	}
+}
