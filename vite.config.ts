@@ -2,6 +2,7 @@ import { getRequestListener } from "@hono/node-server";
 import { Miniflare } from "miniflare";
 import { defineConfig } from "vite";
 import { localApi } from "./src/server/api.ts";
+import { isLocalHost } from "./src/server/localHost.ts";
 export default defineConfig({
 	server: {
 		cors: false,
@@ -25,9 +26,12 @@ export default defineConfig({
 				const api = await localApi(await runtime.getD1Database("DB"));
 				const listener = getRequestListener(api.fetch);
 				server.middlewares.use((req, res, next) => {
-					if (req.url?.split("?")[0] === "/api/subject")
-						return listener(req, res);
-					next();
+					if (req.url?.split("?")[0] !== "/api/subject") return next();
+					if (!isLocalHost(req.headers.host, req.socket.localPort)) {
+						res.writeHead(403).end();
+						return;
+					}
+					return listener(req, res);
 				});
 			},
 		},
