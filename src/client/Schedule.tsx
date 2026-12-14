@@ -1,5 +1,6 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 
+import { timing } from "../domain/attendance";
 import { byTime, type Lesson } from "../domain/lesson";
 import type { Term } from "../domain/term";
 import {
@@ -17,6 +18,7 @@ export type CalendarView = {
 	month: string;
 	day?: string;
 	all?: boolean;
+	upcoming?: boolean;
 	filter?: string;
 };
 
@@ -124,20 +126,18 @@ function Calendar({ lessons, today, view, select }: CalendarProps) {
 	);
 }
 
-type Props = Omit<CalendarProps, "lessons"> & {
+type Props = Omit<CalendarProps, "lessons" | "today"> & {
+	now: string;
 	data: Term;
 	edit: (date: string, record?: Lesson) => void;
 	addSubject: () => void;
 };
-export function Schedule({
-	data,
-	today,
-	view,
-	select,
-	edit,
-	addSubject,
-}: Props) {
-	const { subjects, lessons } = data;
+export function Schedule({ data, now, view, select, edit, addSubject }: Props) {
+	const today = now.slice(0, 10);
+	const { subjects } = data;
+	const lessons = view.upcoming
+		? data.lessons.filter((l) => timing(l, now) === "upcoming")
+		: data.lessons;
 	const { day, month, all } = view;
 	const filter = view.filter ?? "";
 	const subject = subjects.some((x) => x.id === filter) ? filter : "";
@@ -206,7 +206,9 @@ export function Schedule({
 						<div className={c.listTitle}>
 							<h2 aria-live="polite">
 								{all
-									? "すべての予定"
+									? view.upcoming
+										? "今後の確定授業"
+										: "すべての予定"
 									: day
 										? dayLabel(day, false)
 										: monthLabel(month)}

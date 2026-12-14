@@ -1,9 +1,16 @@
-import { BookOpen, CalendarDays, ClipboardCheck, Monitor } from "lucide-react";
+import {
+	BookOpen,
+	CalendarDays,
+	ClipboardCheck,
+	LayoutDashboard,
+	Monitor,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { japanTime } from "../domain/lesson";
 import { type Change, type Snapshot, termName } from "../domain/term";
 import { AttendanceEditor, AttendanceList } from "./Attendance";
+import { Home } from "./Home";
 import { LessonEditor } from "./LessonEditor";
 import { type CalendarView, Schedule } from "./Schedule";
 import { SubjectEditor, SubjectList } from "./Subjects";
@@ -15,6 +22,7 @@ type Editor =
 	| { kind: "subject"; id?: string }
 	| { kind: "lesson"; id?: string; date: string; subjectId?: string };
 const pages = [
+	{ id: "home", label: "ホーム", title: "学習状況", Icon: LayoutDashboard },
 	{
 		id: "schedule",
 		label: "予定",
@@ -25,7 +33,18 @@ const pages = [
 	{ id: "subjects", label: "科目", title: "履修科目", Icon: BookOpen },
 ];
 function currentPage() {
-	return pages.find((p) => p.id === location.hash.slice(1)) ?? pages[2];
+	return (
+		pages.find((p) => p.id === location.hash.slice(1).split("/")[0]) ?? pages[0]
+	);
+}
+function calendarView(): CalendarView {
+	const month = japanTime().slice(0, 7);
+	const upcoming = location.hash === "#schedule/upcoming";
+	return {
+		month,
+		upcoming,
+		all: upcoming || location.hash === "#schedule/all",
+	};
 }
 function useClock() {
 	const [now, setNow] = useState(() => japanTime());
@@ -67,10 +86,12 @@ function App() {
 	const [page, setPage] = useState(currentPage);
 	const now = useClock();
 	const today = now.slice(0, 10);
-	const [view, select] = useState<CalendarView>({ month: today.slice(0, 7) });
+	const [view, select] = useState<CalendarView>(calendarView);
 	useEffect(() => {
 		function navigate() {
-			setPage(currentPage());
+			const target = currentPage();
+			if (target.id === "schedule") select(calendarView());
+			setPage(target);
 			window.scrollTo(0, 0);
 			document.querySelector("main")?.focus({ preventScroll: true });
 		}
@@ -163,10 +184,26 @@ function App() {
 				{!base && !error && <p role="status">読み込み中…</p>}
 				{base && (
 					<>
+						{page.id === "home" && (
+							<Home
+								data={base.data}
+								now={now}
+								subject={(id) => setEditor({ kind: "subject", id })}
+								lesson={(item) =>
+									setEditor({ kind: "lesson", id: item.id, date: item.date })
+								}
+								addLesson={(subjectId) =>
+									setEditor({ kind: "lesson", date: today, subjectId })
+								}
+								attendance={(item) =>
+									setEditor({ kind: "attendance", id: item.id })
+								}
+							/>
+						)}
 						{page.id === "schedule" && (
 							<Schedule
 								data={base.data}
-								today={today}
+								now={now}
 								view={view}
 								select={select}
 								edit={(date, record) =>
