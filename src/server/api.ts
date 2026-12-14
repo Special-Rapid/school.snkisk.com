@@ -3,22 +3,71 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { subject } from "../domain/subject.ts";
+import {
+	changeTerm,
+	emptyTerm,
+	InvalidChange,
+	mutation,
+	snapshot,
+	type Term,
+	termId,
+} from "../domain/term.ts";
 
-const subjects = sqliteTable("subjects", {
-	id: integer().primaryKey(),
-	name: text().notNull(),
-	requiredUnits: integer().notNull(),
-	scheduledUnits: integer().notNull(),
+const terms = sqliteTable("terms", {
+	id: text().primaryKey(),
 	version: integer().notNull(),
+	requestId: text(),
+	data: text({ mode: "json" }).$type<Term>().notNull(),
 });
+
+async function seedData(binding: D1Database) {
+	const data = emptyTerm();
+	const exists = await binding
+		.prepare(
+			"SELECT 1 FROM sqlite_master WHERE type='table' AND name='subjects'",
+		)
+		.first();
+	if (exists) {
+		const row = await binding
+			.prepare(
+				"SELECT name, requiredUnits, scheduledUnits FROM subjects WHERE id = 1",
+			)
+			.first();
+		if (row)
+			data.subjects.push(
+				subject.parse({
+					...row,
+					id: crypto.randomUUID(),
+					exemptionLimit: null,
+				}),
+			);
+	}
+	return data;
+}
+
 export async function localApi(binding: D1Database) {
 	await binding
 		.prepare(
-			"CREATE TABLE IF NOT EXISTS subjects (id INTEGER PRIMARY KEY CHECK(id = 1), name TEXT NOT NULL, requiredUnits INTEGER NOT NULL, scheduledUnits INTEGER NOT NULL, version INTEGER NOT NULL)",
+			"CREATE TABLE IF NOT EXISTS terms (id TEXT PRIMARY KEY, version INTEGER NOT NULL, requestId TEXT, data TEXT NOT NULL)",
 		)
 		.run();
 	const db = drizzle(binding);
+	const current = () =>
+		db.select().from(terms).where(eq(terms.id, termId)).get();
+	if (!(await current())) {
+		await db
+			.insert(terms)
+			.values({
+				id: termId,
+				version: 0,
+				requestId: null,
+				data: await seedData(binding),
+			})
+			.onConflictDoNothing();
+	}
+	const read = async () => snapshot.parse(await current());
 	const app = new Hono();
 	app.use("*", async (c, next) => {
 		c.header("Cache-Control", "no-store");
@@ -29,31 +78,30 @@ export async function localApi(binding: D1Database) {
 			return c.body(null, 403);
 		await next();
 	});
-	app.get("/api/subject", async (c) => {
-		const [row] = await db.select().from(subjects).limit(1);
-		if (!row) return c.json(null);
-		const { id: _, ...record } = row;
-		return c.json(record);
-	});
-	app.put("/api/subject", async (c) => {
-		const input = subject.safeParse(await c.req.json().catch(() => null));
-		if (!input.success || input.data.version === Number.MAX_SAFE_INTEGER)
+	app.all("/api/subject", (c) => c.body(null, 410));
+	app.get("/api/term", async (c) => c.json(await read()));
+	app.put("/api/term", bodyLimit({ maxSize: 8192 }), async (c) => {
+		const parsed = mutation.safeParse(await c.req.json().catch(() => null));
+		if (!parsed.success || parsed.data.version === Number.MAX_SAFE_INTEGER)
 			return c.body(null, 400);
-		const { version } = input.data;
-		const record = { ...input.data, version: version + 1 };
-		const changed =
-			version === 0
-				? await db
-						.insert(subjects)
-						.values({ id: 1, ...record })
-						.onConflictDoNothing()
-						.returning({ id: subjects.id })
-				: await db
-						.update(subjects)
-						.set(record)
-						.where(and(eq(subjects.id, 1), eq(subjects.version, version)))
-						.returning({ id: subjects.id });
-		return changed.length ? c.json(record) : c.body(null, 409);
+		const { version, change, requestId } = parsed.data;
+		const previous = await read();
+		if (previous.version !== version || previous.requestId === requestId)
+			return c.body(null, 409);
+		let data: Term;
+		try {
+			data = changeTerm(previous.data, change);
+		} catch (error) {
+			if (error instanceof InvalidChange)
+				return c.json({ error: error.message }, 422);
+			throw error;
+		}
+		const [written] = await db
+			.update(terms)
+			.set({ data, requestId, version: version + 1 })
+			.where(and(eq(terms.id, termId), eq(terms.version, version)))
+			.returning();
+		return written ? c.json(snapshot.parse(written)) : c.body(null, 409);
 	});
 	return app;
 }

@@ -1,41 +1,85 @@
-import { type Subject, subject } from "../domain/subject";
+import {
+	type Change,
+	changeTerm,
+	type Mutation,
+	type Snapshot,
+	snapshot,
+} from "../domain/term";
 
 const headers = { "X-School-Local": "1", "Content-Type": "application/json" };
-export async function readSubject() {
-	const res = await fetch("/api/subject", {
-		headers,
-		signal: AbortSignal.timeout(8000),
-	});
-	if (!res.ok) throw Error("Cannot load subject");
-	return subject.nullable().parse(await res.json());
+const url = "/api/term";
+export async function readTerm(): Promise<Snapshot> {
+	const res = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+	if (!res.ok) throw Error("Cannot load local term");
+	return snapshot.parse(await res.json());
 }
-export function sameData(a: Subject, b: Subject) {
-	return (
-		a.name === b.name &&
-		a.requiredUnits === b.requiredUnits &&
-		a.scheduledUnits === b.scheduledUnits
-	);
+
+export interface Pending {
+	request: Mutation;
+	expected: Snapshot;
 }
-export async function saveSubject(input: Subject) {
+
+export function prepare(base: Snapshot, change: Change): Pending {
+	const { version, id } = base;
+	const requestId = crypto.randomUUID();
+	return {
+		request: { version, id, requestId, change },
+		expected: {
+			id,
+			version: version + 1,
+			requestId,
+			data: changeTerm(base.data, change),
+		},
+	};
+}
+export type Result =
+	| { state: "saved" | "conflict"; value: Snapshot }
+	| { state: "failed"; message: string }
+	| { state: "unknown"; pending: Pending };
+
+function compare(pending: Pending, latest: Snapshot): Result {
+	const { request, expected } = pending;
+	if (
+		latest.version === expected.version &&
+		latest.requestId === request.requestId &&
+		JSON.stringify(expected.data) === JSON.stringify(latest.data)
+	)
+		return { state: "saved", value: latest };
+	if (latest.version === request.version)
+		return {
+			state: "failed",
+			message:
+				"保存を確認できませんでした。少し待ってから、もう一度お試しください。",
+		};
+	return { state: "conflict", value: latest };
+}
+export async function reconcile(pending: Pending): Promise<Result> {
 	try {
-		const res = await fetch("/api/subject", {
+		return compare(pending, await readTerm());
+	} catch {
+		return { state: "unknown", pending };
+	}
+}
+export async function save(pending: Pending): Promise<Result> {
+	try {
+		const res = await fetch(url, {
 			headers,
 			method: "PUT",
-			body: JSON.stringify(input),
+			body: JSON.stringify(pending.request),
 			signal: AbortSignal.timeout(8000),
 		});
-		if (res.ok)
+		if (res.ok) return compare(pending, snapshot.parse(await res.json()));
+		if (res.status === 422) {
+			const { error } = await res.json();
+			if (typeof error === "string") return { state: "failed", message: error };
+		}
+		if (res.status === 400)
 			return {
-				state: "saved",
-				value: subject.parse(await res.json()),
-			} as const;
+				state: "failed",
+				message: "入力内容とアプリのバージョンを確認してください。",
+			};
 	} catch {
-		// A lost response may follow a committed write. Read before offering a retry.
+		// The service may already have committed the update.
 	}
-	const latest = await readSubject();
-	if (latest && latest.version === input.version + 1 && sameData(latest, input))
-		return { state: "saved", value: latest } as const;
-	if (latest && latest.version !== input.version)
-		return { state: "conflict", value: latest } as const;
-	return { state: "failed" } as const;
+	return reconcile(pending);
 }
