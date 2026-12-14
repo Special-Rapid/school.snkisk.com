@@ -1,12 +1,16 @@
 {
 	"compilerOptions": {
+		"allowImportingTsExtensions": true,
 		"strict": true,
-		"module": "NodeNext",
+		"module": "ESNext",
 		"target": "ES2022",
-		"types": ["node"],
-		"rootDir": "src",
+		"types": ["node", "vite/client"],
+		"rootDir": ".",
 		"outDir": "dist",
-		"noEmitOnError": true
+		"noEmitOnError": true,
+		"moduleResolution": "Bundler",
+		"jsx": "react-jsx",
+		"skipLibCheck": true
 	},
-	"include": ["src/**/*.ts"]
+	"include": ["src", "vite.config.ts"]
 }
