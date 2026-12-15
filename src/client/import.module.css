@@ -1,0 +1,51 @@
+.stack,
+.grid,
+.card {
+	display: grid;
+	gap: 16px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.stack textarea {
+	width: 100%;
+	font: inherit;
+	color: inherit;
+	background: #17181a;
+	border: 1px solid #63666c;
+	border-radius: 10px;
+	padding: 12px;
+	display: block;
+}
+.stack :is(label, input, select) {
+	min-width: 0;
+	max-width: 100%;
+	margin: 0;
+}
+.grid {
+	grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.card {
+	border: 1px solid #63666c;
+	padding: 16px;
+	border-radius: 14px;
+}
+.card legend {
+	padding: 0 8px;
+	font-weight: 600;
+}
+.check,
+.tools {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 44px;
+}
+.tools {
+	justify-content: space-between;
+	flex-wrap: wrap;
+}
+.check input {
+	width: 22px;
+	height: 22px;
+	flex: none;
+}
