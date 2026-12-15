@@ -103,8 +103,13 @@ Each new request reserves the maximum estimated cost against one UTC calendar
 month across accounts. D1 checks the active session, balance and request ID in
 one insert. New admissions pause for the final two minutes of each UTC month.
 We charge cached tokens at full price and round up to microdollars. Unknown
-outcomes retain the reservation. The ledger contains only random request IDs,
-months, amounts and settlement flags. It is an admission guard, not an invoice.
+outcomes retain the reservation. Explicit pre-inference rejections release their
+reservation. Two unresolved requests pause new submissions for that account or
+network address for the UTC month. This check runs inside the same insert,
+without allocating per-user money. Only unresolved entries retain keyed monthly
+tags for these checks. Settlement clears both tags and keeps the random request
+ID, month, amount and settlement flag. Rotating the signing key resets matching
+but cannot reset the service budget. Shared networks can be affected. It is an admission guard, not an invoice.
 
 The Worker requests structured output with storage disabled. Originals stay
 out of application storage. Provider abuse monitoring may still retain data.

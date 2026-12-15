@@ -257,7 +257,32 @@ export function live(origin: string) {
 				return c.body(null, 429);
 			const parsed = upload.safeParse(await c.req.json().catch(() => null));
 			if (!parsed.success) return c.body(null, 400);
-			return extract(c.env, scope, parsed.data);
+			const address = c.req.header("CF-Connecting-IP") ?? "unknown";
+			const key = await crypto.subtle.importKey(
+				"raw",
+				new TextEncoder().encode(c.env.OPENAI_API_KEY),
+				{ name: "HMAC", hash: "SHA-256" },
+				false,
+				["sign"],
+			);
+			const tag = async (value: string) =>
+				btoa(
+					String.fromCharCode(
+						...new Uint8Array(
+							await crypto.subtle.sign(
+								"HMAC",
+								key,
+								new TextEncoder().encode(
+									`${new Date().toISOString().slice(0, 7)}:${value}`,
+								),
+							),
+						),
+					),
+				);
+			return extract(c.env, scope, parsed.data, {
+				caller: await tag(`owner:${owner}`),
+				network: await tag(`ip:${address}`),
+			});
 		},
 	);
 	app.get("/api/session", (c) => {

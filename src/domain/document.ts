@@ -43,6 +43,20 @@ export const upload = z.strictObject({
 					.max((maxBytes * 4) / 3)
 					.base64(),
 			})
+			.refine(({ type, data }) => {
+				if (type !== "application/pdf") return true;
+				try {
+					const pdf = atob(data);
+					return (
+						pdf.startsWith("%PDF-") &&
+						pdf.includes(" obj") &&
+						pdf.includes("startxref") &&
+						pdf.trimEnd().endsWith("%%EOF")
+					);
+				} catch {
+					return false;
+				}
+			})
 			.refine(({ type, data }) =>
 				data.startsWith(
 					type === "application/pdf"

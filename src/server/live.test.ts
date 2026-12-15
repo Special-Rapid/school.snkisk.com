@@ -308,12 +308,18 @@ test("one monthly pool across two accounts, atomic last slot and conservative fa
 	expect(monthlyCap("1")).toBe(1000000);
 	expect(reservation).toBe(318432);
 	await db
-		.prepare("INSERT INTO ai_usage VALUES('old','2020-01',1000000,1)")
+		.prepare(
+			"INSERT INTO ai_usage(id,month,amount,settled) VALUES('old','2020-01',1000000,1)",
+		)
 		.run();
-	expect(await reserve(db, "x", "old", reservation)).toBe(false);
+	expect(await reserve(db, "x", "old", reservation, "account", "network")).toBe(
+		false,
+	);
 	const ids = ["a", "b"];
 	const allowed = await Promise.all(
-		[a, b].map((s, i) => reserve(db, ids[i], s.scope, reservation)),
+		[a, b].map((s, i) =>
+			reserve(db, ids[i], s.scope, reservation, "account", "network"),
+		),
 	);
 	const boundary = await db
 		.prepare(
@@ -331,14 +337,20 @@ test("one monthly pool across two accounts, atomic last slot and conservative fa
 			.prepare("SELECT amount FROM ai_usage WHERE id=?")
 			.bind(id)
 			.first("amount");
-	expect(await reserve(db, id, b.scope, 1000000)).toBe(false);
+	expect(await reserve(db, id, b.scope, 1000000, "account", "network")).toBe(
+		false,
+	);
 	await settle(db, id, 0, 1);
 	expect(await amount()).toBe(reservation);
 	await settle(db, id, 101, 2);
 	await settle(db, id, 1, 1);
 	expect(await amount()).toBe(85);
-	expect(await reserve(db, "c", a.scope, reservation + 84)).toBe(false);
-	expect(await reserve(db, "d", b.scope, reservation + 85)).toBe(true);
+	expect(
+		await reserve(db, "c", a.scope, reservation + 84, "account", "network"),
+	).toBe(false);
+	expect(
+		await reserve(db, "d", b.scope, reservation + 85, "account", "network"),
+	).toBe(true);
 });
 test("only send the selected source once; provider failure retains the reservation", async () => {
 	const { scope } = await enter();
@@ -349,7 +361,10 @@ test("only send the selected source once; provider failure retains the reservati
 	});
 	for (const source of [
 		{ type: "text", text: "数学" },
-		{ type: "application/pdf", data: btoa("%PDF-1.7") },
+		{
+			type: "application/pdf",
+			data: btoa("%PDF-1.7\n1 0 obj\nendobj\nstartxref\n10\n%%EOF"),
+		},
 		{ type: "image/jpeg", data: "/9j/AAAA" },
 	]) {
 		const input = upload.parse({
@@ -382,7 +397,8 @@ test("only send the selected source once; provider failure retains the reservati
 				],
 			});
 		};
-		const result = await extract(env, scope, input, send);
+		const tags = { caller: "a", network: "b" };
+		const result = await extract(env, scope, input, tags, send);
 		if (result.status === 429) {
 			expect(
 				await env.DB.prepare(
@@ -392,12 +408,29 @@ test("only send the selected source once; provider failure retains the reservati
 			return;
 		}
 		expect(result.status).toBe(200);
-		expect((await extract(env, scope, input, send)).status).toBe(429);
+		expect((await extract(env, scope, input, tags, send)).status).toBe(429);
 		expect(calls).toBe(1);
+		const rejected = { ...input, id: crypto.randomUUID() };
+		expect(
+			(
+				await extract(env, scope, rejected, tags, async () =>
+					Response.json(
+						{ error: { type: "invalid_request_error" } },
+						{ status: 400 },
+					),
+				)
+			).status,
+		).toBe(502);
+		expect(
+			await env.DB.prepare("SELECT amount FROM ai_usage WHERE id=?")
+				.bind(rejected.id)
+				.first("amount"),
+		).toBe(0);
+		if (source.type !== "image/jpeg") continue;
 		const failed = { ...input, id: crypto.randomUUID() };
 		expect(
 			(
-				await extract(env, scope, failed, async () => {
+				await extract(env, scope, failed, tags, async () => {
 					throw Error();
 				})
 			).status,
@@ -408,4 +441,39 @@ test("only send the selected source once; provider failure retains the reservati
 				.first("amount"),
 		).toBe(reservation);
 	}
+});
+test("outstanding attempts are bounded across sessions and shared addresses", async () => {
+	const a = await enter(),
+		b = await enter(),
+		db = env.DB;
+	expect(
+		upload.safeParse({
+			id: crypto.randomUUID(),
+			consent: true,
+			source: { type: "application/pdf", data: btoa("%PDF-1.7") },
+		}).success,
+	).toBe(false);
+	const attempt = (id: string, s: Session, who: string, ip: string) =>
+		reserve(db, id, s.scope, 10000000, who, ip);
+	if (!(await attempt("x", a, "a", "ip"))) {
+		expect(
+			await db
+				.prepare(
+					"SELECT strftime('%Y-%m','now')<>strftime('%Y-%m','now','+120 seconds') AS closed",
+				)
+				.first("closed"),
+		).toBe(1);
+		return;
+	}
+	expect(await attempt("y", a, "a", "ip")).toBe(true);
+	expect(await attempt("z", a, "a", "next")).toBe(false);
+	expect(await attempt("z", b, "b", "ip")).toBe(false);
+	expect(await attempt("z", b, "b", "other")).toBe(true);
+	await settle(db, "x", 100, 100);
+	expect(
+		await db
+			.prepare("SELECT caller,network FROM ai_usage WHERE id='x'")
+			.first(),
+	).toEqual({ caller: null, network: null });
+	expect(await attempt("retry", a, "a", "ip")).toBe(true);
 });
