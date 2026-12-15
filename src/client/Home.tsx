@@ -97,6 +97,15 @@ function Overview({ total }: { total: Total }) {
 			</div>
 			<details className={h.explainer}>
 				<summary>合計と試算の内訳</summary>
+				{total.rows.length > total.unknownLimits && (
+					<p>
+						{hasUnknownLimits ? "上限設定済みの科目では、" : ""}免除上限の合計は{" "}
+						{total.knownLimit}{" "}
+						単位時間です。上限まで認定されると、今後の確定授業のうち計{" "}
+						{total.absenceMargin}{" "}
+						単位時間まで欠席できる見込みです。科目別の内訳を確認してください。
+					</p>
+				)}
 				<p>
 					自コースの実施は全{total.scheduled}
 					単位時間です。出席実績のうち必要時間に充てたのは{total.progress}

@@ -506,7 +506,7 @@ button.subjectRow:hover:enabled {
 }
 .navigation {
 	display: grid;
-	grid-template-columns: repeat(5, minmax(0, 1fr));
+	grid-template-columns: repeat(6, minmax(0, 1fr));
 	width: min(100% - 48px, 960px);
 	margin: 0 auto 16px;
 	gap: 6px;
@@ -568,6 +568,15 @@ dialog.compact {
 	flex: 1 1 17rem;
 }
 
+@container (max-width: 23rem) {
+	.navigation {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.navigation a {
+		flex-direction: row;
+		min-height: 44px;
+	}
+}
 @container (max-width: 16rem) {
 	.navigation {
 		grid-template-columns: repeat(2, minmax(0, 1fr));

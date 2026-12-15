@@ -81,7 +81,8 @@ export function ProgressRow({ row, edit, add }: Props) {
 					))}
 				</dl>
 				<p>
-					初期課題 {row.initial}枚 → 暫定 {row.assignments}枚
+					初期課題 {row.initial}枚 → 暫定 {row.assignments}枚 · 提出{" "}
+					{row.submitted}枚 · 認定 {row.recognized}枚
 				</p>
 				<p>
 					自コースで欠席が確定した分を加え、別コースの出席分を引いて試算します。
