@@ -112,3 +112,26 @@ button.settings {
 		font-size: 0.8125rem;
 	}
 }
+.controls {
+	display: flex;
+	gap: 12px;
+	align-items: flex-end;
+	flex-wrap: wrap;
+	margin: 16px 0 32px;
+}
+.controls label {
+	min-width: 8rem;
+	margin: 0;
+}
+.controls a,
+.termLink {
+	color: #b7d6ff;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 44px;
+}
+.termLink {
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}

@@ -6,10 +6,11 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { subject } from "../domain/subject.ts";
 import {
-	changeTerm,
+	academicTerm,
 	emptyTerm,
 	InvalidChange,
 	mutation,
+	revise,
 	snapshot,
 	type Term,
 	termId,
@@ -74,7 +75,20 @@ export async function termApi(
 			})
 			.onConflictDoNothing();
 	}
-	const read = async () => snapshot.parse({ ...(await current()), id: termId });
+	const storedKey = (id: string) => (account ? `${account.owner}:${id}` : id);
+	const read = async (id: string) => {
+		const row = await db
+			.select()
+			.from(terms)
+			.where(eq(terms.id, storedKey(id)))
+			.get();
+		if (!row && id === termId) throw Error("Missing original term");
+		return snapshot.parse(
+			row
+				? { ...row, id }
+				: { id, version: 0, requestId: null, data: emptyTerm() },
+		);
+	};
 	const app = new Hono();
 	app.use("*", async (c, next) => {
 		c.header("Cache-Control", "no-store");
@@ -86,38 +100,52 @@ export async function termApi(
 		await next();
 	});
 	app.all("/api/subject", (c) => c.body(null, 410));
-	app.get("/api/term", async (c) => c.json(await read()));
+	app.get("/api/term", async (c) => {
+		const id = academicTerm.safeParse(c.req.header("X-School-Term") ?? termId);
+		return id.success ? c.json(await read(id.data)) : c.body(null, 400);
+	});
 	app.put("/api/term", bodyLimit({ maxSize: 8192 }), async (c) => {
 		const parsed = mutation.safeParse(await c.req.json().catch(() => null));
 		if (!parsed.success || parsed.data.version === Number.MAX_SAFE_INTEGER)
 			return c.body(null, 400);
-		const { version, change, requestId } = parsed.data;
-		const previous = await read();
+		const { id, version, change, requestId } = parsed.data;
+		if (id !== c.req.header("X-School-Term")) return c.body(null, 400);
+		const previous = await read(id);
 		if (previous.version !== version || previous.requestId === requestId)
 			return c.body(null, 409);
 		let data: Term;
 		try {
-			data = changeTerm(previous.data, change);
+			data = revise(previous, change);
 		} catch (error) {
 			if (error instanceof InvalidChange)
 				return c.json({ error: error.message }, 422);
 			throw error;
+		}
+		const authorized = account
+			? sql`EXISTS (SELECT 1 FROM accounts WHERE owner = ${account.owner} AND scope = ${account.scope} AND expires > unixepoch())`
+			: sql`1`;
+		if (version === 0 && id !== termId) {
+			const created =
+				await db.get(sql`INSERT INTO terms(id,version,requestId,data)
+ SELECT ${storedKey(id)},1,${requestId},${JSON.stringify(data)} WHERE ${authorized}
+ ON CONFLICT(id) DO NOTHING RETURNING id`);
+			return created
+				? c.json(snapshot.parse({ id, version: 1, requestId, data }))
+				: c.body(null, 409);
 		}
 		const [written] = await db
 			.update(terms)
 			.set({ data, requestId, version: version + 1 })
 			.where(
 				and(
-					eq(terms.id, key),
+					eq(terms.id, storedKey(id)),
 					eq(terms.version, version),
-					account
-						? sql`EXISTS (SELECT 1 FROM accounts WHERE owner = ${account.owner} AND scope = ${account.scope} AND expires > unixepoch())`
-						: undefined,
+					authorized,
 				),
 			)
 			.returning();
 		return written
-			? c.json(snapshot.parse({ ...written, id: termId }))
+			? c.json(snapshot.parse({ ...written, id }))
 			: c.body(null, 409);
 	});
 	return app;

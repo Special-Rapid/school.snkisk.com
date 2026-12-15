@@ -4,7 +4,24 @@ import { byTime, japanTime, lesson } from "./lesson.ts";
 import { subject, units } from "./subject.ts";
 
 export const termId = "2026-fall";
-export const termName = "2026年度 後期";
+export const academicTerm = z.string().regex(/^20[0-9]{2}-(spring|fall)$/);
+export function termLabel(id: string) {
+	return `${id.slice(0, 4)}年度 ${id.endsWith("spring") ? "前期" : "後期"}`;
+}
+export const courseName = z.string().trim().max(60);
+export const events = {
+	setCourse: "所属コースの変更",
+	setReminder: "通知設定の変更",
+	setWork: "課題の記録",
+	setAttendance: "出欠の変更",
+	addSubject: "科目の追加",
+	editSubject: "科目の編集",
+	removeSubject: "科目の削除",
+	addLesson: "予定の追加",
+	editLesson: "予定の編集",
+	removeLesson: "予定の削除",
+};
+
 export const coursework = z
 	.strictObject({
 		completed: units,
@@ -26,11 +43,21 @@ const contents = z.strictObject({
 		.array(z.strictObject({ lessonId: z.uuid(), value: attendance }))
 		.default([]),
 	reminderMinutes: reminderMinutes.optional(),
+	courseName: courseName.optional(),
+	recent: z
+		.array(
+			z.strictObject({
+				version: units,
+				kind: z.enum(Object.keys(events) as (keyof typeof events)[]),
+			}),
+		)
+		.max(30)
+		.optional(),
 });
 export type Term = z.infer<typeof contents>;
 export const termData = contents.refine((term) => !termProblem(term));
 export const snapshot = z.strictObject({
-	id: z.literal(termId),
+	id: academicTerm,
 	version: units,
 	requestId: z.uuid().nullable(),
 	data: termData,
@@ -41,6 +68,7 @@ export function emptyTerm(): Term {
 }
 
 const change = z.discriminatedUnion("kind", [
+	z.strictObject({ kind: z.literal("setCourse"), value: courseName }),
 	z.strictObject({ kind: z.literal("setReminder"), value: reminderMinutes }),
 	z.strictObject({
 		kind: z.literal("setWork"),
@@ -61,7 +89,7 @@ const change = z.discriminatedUnion("kind", [
 ]);
 export type Change = z.infer<typeof change>;
 export const mutation = z.strictObject({
-	id: z.literal(termId),
+	id: academicTerm,
 	version: units,
 	requestId: z.uuid(),
 	change,
@@ -152,6 +180,8 @@ function termProblem({ subjects, lessons, records, work }: Term) {
 function applyChange(term: Term, action: Change, now: string): Term {
 	const { subjects, lessons } = term;
 	switch (action.kind) {
+		case "setCourse":
+			return { ...term, courseName: courseName.parse(action.value) };
 		case "setReminder":
 			return { ...term, reminderMinutes: reminderMinutes.parse(action.value) };
 		case "setWork": {
@@ -226,4 +256,13 @@ export function changeTerm(
 	const problem = termProblem(updated);
 	if (problem) throw new InvalidChange(problem);
 	return updated;
+}
+
+export function revise(previous: Snapshot, change: Change): Term {
+	const data = changeTerm(previous.data, change);
+	const event = { version: previous.version + 1, kind: change.kind };
+	return termData.parse({
+		...data,
+		recent: [event, ...(previous.data.recent ?? [])].slice(0, 30),
+	});
 }

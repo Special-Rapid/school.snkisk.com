@@ -11,7 +11,7 @@ import {
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { japanTime } from "../domain/lesson";
-import { type Change, type Snapshot, termName } from "../domain/term";
+import { type Change, type Snapshot, termLabel } from "../domain/term";
 import { AttendanceEditor, AttendanceList } from "./Attendance";
 import { Gate, SessionControls } from "./Gate";
 import { Home } from "./Home";
@@ -21,11 +21,13 @@ import p from "./planning.module.css";
 import { ReminderEditor, Reminders } from "./Reminders";
 import { type CalendarView, Schedule } from "./Schedule";
 import { SubjectEditor, SubjectList } from "./Subjects";
-import { readTerm } from "./storage";
+import { activeTerm, readTerm } from "./storage";
 import s from "./subject.module.css";
+import { CourseEditor, Terms } from "./Terms";
 import { WorkEditor, WorkList } from "./Work";
 
 type Editor =
+	| { kind: "course" }
 	| { kind: "reminder" }
 	| { kind: "work"; id: string }
 	| { kind: "attendance"; id: string }
@@ -44,7 +46,14 @@ const pages = [
 	{ id: "subjects", label: "科目", title: "履修科目", Icon: BookOpen },
 	{ id: "plan", label: "試算", title: "出席シミュレーター", Icon: Calculator },
 ];
+const settings = {
+	id: "settings",
+	label: "設定",
+	title: "学期と設定",
+	Icon: Settings,
+};
 function currentPage() {
+	if (location.hash === "#settings") return settings;
 	return (
 		pages.find((p) => p.id === location.hash.slice(1).split("/")[0]) ?? pages[0]
 	);
@@ -78,6 +87,8 @@ function useClock() {
 }
 function success(change: Change) {
 	switch (change.kind) {
+		case "setCourse":
+			return "所属コースを保存しました";
 		case "setReminder":
 			return "通知設定を保存しました";
 		case "setWork":
@@ -173,8 +184,14 @@ function App({ scope }: { scope?: string }) {
 					<strong>Schooling Manager</strong>
 					{scope && <SessionControls scope={scope} />}
 					<span>
-						<CalendarDays size={17} />
-						{termName}
+						<a
+							href="#settings"
+							className={p.termLink}
+							aria-label={`${termLabel(activeTerm)} 学期と設定`}
+						>
+							<CalendarDays size={17} />
+							{termLabel(activeTerm)}
+						</a>
 					</span>
 				</div>
 				<nav aria-label="メイン" className={s.navigation}>
@@ -209,6 +226,16 @@ function App({ scope }: { scope?: string }) {
 							mark={(item) => setEditor({ kind: "attendance", id: item.id })}
 							settings={() => setEditor({ kind: "reminder" })}
 						/>
+						{page.id === "settings" && (
+							<Terms
+								data={base.data}
+								course={() => setEditor({ kind: "course" })}
+								remind={() => setEditor({ kind: "reminder" })}
+							/>
+						)}
+						{editor?.kind === "course" && (
+							<CourseEditor base={base} onRefresh={setBase} onClose={close} />
+						)}
 						{page.id === "plan" && <Planner data={base.data} now={now} />}
 						{editor?.kind === "reminder" && (
 							<ReminderEditor base={base} onClose={close} onRefresh={setBase} />
@@ -320,6 +347,9 @@ function App({ scope }: { scope?: string }) {
 							通知設定
 						</button>
 					)}
+					<a className={p.termLink} href="#settings">
+						学期と設定
+					</a>
 					<Monitor size={16} />
 					{scope
 						? "個人用の試算です。正式な認定結果は学校で確認してください。"

@@ -261,9 +261,9 @@ export function live(origin: string) {
 		const out = await db.batch([
 			db
 				.prepare(
-					"DELETE FROM terms WHERE id=? AND EXISTS (SELECT 1 FROM accounts WHERE owner=? AND scope=?)",
+					"DELETE FROM terms WHERE id GLOB ? AND EXISTS (SELECT 1 FROM accounts WHERE owner=? AND scope=?)",
 				)
-				.bind(`${owner}:${termId}`, owner, scope),
+				.bind(`${owner}:*`, owner, scope),
 			db
 				.prepare("DELETE FROM accounts WHERE owner=? AND scope=?")
 				.bind(owner, scope),

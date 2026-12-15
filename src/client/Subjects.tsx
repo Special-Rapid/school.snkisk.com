@@ -7,6 +7,7 @@ import s from "./subject.module.css";
 
 const fields = {
 	name: { label: "科目名", placeholder: "例：体育B" },
+	credits: { label: "単位数（任意）", placeholder: "未設定" },
 	requiredUnits: { label: "必要スクーリング時間", placeholder: "例：10" },
 	scheduledUnits: { label: "自コースの実施時間", placeholder: "例：7" },
 	exemptionLimit: {
@@ -19,6 +20,7 @@ const keys = Object.keys(fields) as Key[];
 function values(record?: Subject) {
 	return {
 		name: record?.name ?? "",
+		credits: String(record?.credits ?? ""),
 		requiredUnits: String(record?.requiredUnits ?? ""),
 		scheduledUnits: String(record?.scheduledUnits ?? ""),
 		exemptionLimit: String(record?.exemptionLimit ?? ""),
@@ -34,6 +36,7 @@ export function SubjectEditor({
 	const result = subject.safeParse({
 		id,
 		name: draft.name,
+		...(draft.credits.trim() ? { credits: parseUnits(draft.credits) } : {}),
 		requiredUnits: parseUnits(draft.requiredUnits),
 		scheduledUnits: parseUnits(draft.scheduledUnits),
 		exemptionLimit: draft.exemptionLimit.trim()
@@ -69,6 +72,7 @@ export function SubjectEditor({
 			onInvalid={() => {
 				setTouched({
 					name: true,
+					credits: true,
 					requiredUnits: true,
 					scheduledUnits: true,
 					exemptionLimit: true,
@@ -79,7 +83,7 @@ export function SubjectEditor({
 				if (!record) return "科目一覧を更新してから追加できます。";
 				const saved = latest.data.subjects.find((s) => s.id === id);
 				return saved
-					? `保存済み　${saved.name} ／ 必要 ${saved.requiredUnits}・実施 ${saved.scheduledUnits}・免除上限 ${saved.exemptionLimit ?? "未設定"}`
+					? `保存済み　${saved.name} ／ 単位数 ${saved.credits ?? "未設定"}・必要 ${saved.requiredUnits}・実施 ${saved.scheduledUnits}・免除上限 ${saved.exemptionLimit ?? "未設定"}`
 					: null;
 			}}
 			submitLabel={record ? "変更を保存" : "科目を保存"}
@@ -98,7 +102,7 @@ export function SubjectEditor({
 								<div className={s.control}>
 									<input
 										id={key}
-										required={key !== "exemptionLimit"}
+										required={key !== "credits" && key !== "exemptionLimit"}
 										inputMode={key === "name" ? "text" : "numeric"}
 										value={draft[key]}
 										placeholder={fields[key].placeholder}
@@ -110,15 +114,19 @@ export function SubjectEditor({
 										}}
 										onBlur={() => setTouched((v) => ({ ...v, [key]: true }))}
 									/>
-									{key !== "name" && <span>単位時間</span>}
+									{key !== "name" && (
+										<span>{key === "credits" ? "単位" : "単位時間"}</span>
+									)}
 								</div>
 								<div id={`${key}-error`} role="alert" className={s.error}>
 									{show &&
 										(key === "name"
 											? "科目名を1〜100文字で入力してください。"
-											: key === "exemptionLimit"
-												? "必要時間以下の0以上の整数を入力してください。"
-												: "0以上の整数を入力してください。")}
+											: key === "credits"
+												? "1以上の整数を入力してください。"
+												: key === "exemptionLimit"
+													? "必要時間以下の0以上の整数を入力してください。"
+													: "0以上の整数を入力してください。")}
 								</div>
 							</div>
 						);
@@ -197,8 +205,8 @@ export function SubjectList({
 							<span>
 								<strong>{record.name}</strong>
 								<small>
-									必要 {record.requiredUnits}・実施 {record.scheduledUnits}{" "}
-									単位時間
+									{record.credits && `${record.credits}単位・`}必要{" "}
+									{record.requiredUnits}・実施 {record.scheduledUnits} 単位時間
 								</small>
 							</span>
 							<span className={s.count}>

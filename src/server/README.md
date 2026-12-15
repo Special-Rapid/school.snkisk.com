@@ -2,7 +2,7 @@
 
 ## Hosted app
 
-The [Worker](worker.ts) serves the Vite build and [passkey API](live.ts) on a single HTTPS origin. Registration creates one account and its empty term in a D1 batch. Each challenge lasts five minutes and is single use. A verified sign-in rotates the session and the tab scope. One session per account lasts up to seven days. Logout revokes it. Account deletion removes the term and registration together. A device may still list the old passkey. There is no email recovery.
+The [Worker](worker.ts) serves the Vite build and [passkey API](live.ts) on a single HTTPS origin. Registration creates one account and its empty term in a D1 batch. Each challenge lasts five minutes and is single use. A verified sign-in rotates the session and the tab scope. One session per account lasts up to seven days. Logout revokes it. Account deletion removes all the owner's terms and registration together. A device may still list the old passkey. There is no email recovery.
 
 The service derives the term key from the authenticated account. A tab presents its original session scope on term requests and account actions. A stale tab cannot save drafts under a different account. A write checks the active session again in the same statement as the revision. The local import never runs here.
 
@@ -12,7 +12,7 @@ Build with `npm run verify`. Copy [the example](../../wrangler.example.json) to 
 
 Use one fictional learner on loopback. The unauthenticated development API must stay local.
 
-One local D1 row holds the fixed term key, a monotonically increasing revision,
+One local D1 row holds each term key, a monotonically increasing revision,
 the most recent mutation ID and a versioned JSON document. A term is a small
 aggregate: one write can validate references and totals across subjects and
 classes without a read-then-write race. This deliberately trades independent
@@ -70,3 +70,21 @@ in minutes and -1 disables reminders. Reload older tabs after upgrading.
 Retain this field in the reader when rolling back UI features. Earlier strict
 readers cannot open documents with the setting. Snoozes last only until
 reload, a setting change or sign-out.
+
+## Term selection and history
+
+Each document uses an academic year from 2000 through 2099 and a spring or
+fall semester. The URL selects one term for the document lifetime. Changing
+it loads a new page. The request header, mutation ID field for the term
+and returned snapshot must agree. Reconciliation uses the original term.
+A write without a term header fails before commit. Reload pre-upgrade tabs.
+Old reads default to 2026-fall, the only term eligible for local seed import.
+A new semester reads as empty until the first conditional insert wins.
+The database key includes the authenticated owner. Account deletion targets
+all keys with that account prefix in the same batch as registration deletion.
+
+Optional credits are positive integers independent of lesson units. A course
+name labels the term without changing the classification of past classes.
+Each committed revision includes a bounded history of operation types and
+version numbers, without old field values. No history is invented for legacy
+records. Preserve the expanded reader and deletion scope during rollback.

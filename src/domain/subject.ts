@@ -1,6 +1,7 @@
 import { z } from "zod";
 export const units = z.number().int().nonnegative();
 export const subjectFields = {
+	credits: units.positive().optional(),
 	name: z.string().trim().min(1).max(100),
 	requiredUnits: units,
 	scheduledUnits: units,

@@ -1,9 +1,11 @@
 import {
+	academicTerm,
 	type Change,
-	changeTerm,
 	type Mutation,
+	revise,
 	type Snapshot,
 	snapshot,
+	termId,
 } from "../domain/term";
 
 let scope: string | undefined;
@@ -15,21 +17,33 @@ export const headers = {
 	"X-School-Local": "1",
 	"Content-Type": "application/json",
 };
+const selected = academicTerm.safeParse(
+	typeof window === "undefined"
+		? termId
+		: new URLSearchParams(window.location.search).get("term"),
+);
+export const activeTerm = selected.success ? selected.data : termId;
 const url = "/api/term";
-async function request(init: RequestInit = {}) {
+async function request(id: string, init: RequestInit = {}) {
 	const res = await fetch(url, {
 		...init,
-		headers: { ...headers, ...(scope ? { "X-School-Scope": scope } : {}) },
+		headers: {
+			...headers,
+			"X-School-Term": id,
+			...(scope ? { "X-School-Scope": scope } : {}),
+		},
 		signal: AbortSignal.timeout(8000),
 	});
 	if (res.status === 401 && scope)
 		window.dispatchEvent(new Event("school-expired"));
 	return res;
 }
-export async function readTerm(): Promise<Snapshot> {
-	const res = await request();
+export async function readTerm(id = activeTerm): Promise<Snapshot> {
+	const res = await request(id);
 	if (!res.ok) throw Error("Cannot load local term");
-	return snapshot.parse(await res.json());
+	const value = snapshot.parse(await res.json());
+	if (value.id !== id) throw Error("Unexpected term");
+	return value;
 }
 
 export interface Pending {
@@ -46,7 +60,7 @@ export function prepare(base: Snapshot, change: Change): Pending {
 			id,
 			version: version + 1,
 			requestId,
-			data: changeTerm(base.data, change),
+			data: revise(base, change),
 		},
 	};
 }
@@ -57,6 +71,7 @@ export type Result =
 
 function compare(pending: Pending, latest: Snapshot): Result {
 	const { request, expected } = pending;
+	if (latest.id !== request.id) return { state: "unknown", pending };
 	if (
 		latest.version === expected.version &&
 		latest.requestId === request.requestId &&
@@ -73,14 +88,14 @@ function compare(pending: Pending, latest: Snapshot): Result {
 }
 export async function reconcile(pending: Pending): Promise<Result> {
 	try {
-		return compare(pending, await readTerm());
+		return compare(pending, await readTerm(pending.request.id));
 	} catch {
 		return { state: "unknown", pending };
 	}
 }
 export async function save(pending: Pending): Promise<Result> {
 	try {
-		const res = await request({
+		const res = await request(pending.request.id, {
 			method: "PUT",
 			body: JSON.stringify(pending.request),
 		});

@@ -44,6 +44,22 @@ test.each([
 	},
 );
 
+test("a lost response reconciles only against the same term", async () => {
+	const id = "2027-spring";
+	const planned = prepare(
+		{ ...base, id },
+		{ kind: "setCourse", value: "Evening" },
+	);
+	const request = vi
+		.fn()
+		.mockRejectedValueOnce(Error("lost"))
+		.mockResolvedValueOnce(Response.json({ ...planned.expected, id: termId }));
+	vi.stubGlobal("fetch", request);
+	expect(await save(planned)).toEqual({ state: "unknown", pending: planned });
+	expect(
+		request.mock.calls.map(([, init]) => init.headers["X-School-Term"]),
+	).toEqual([id, id]);
+});
 test("an early read cannot rule out a delayed commit", async () => {
 	const request = vi
 		.fn()
