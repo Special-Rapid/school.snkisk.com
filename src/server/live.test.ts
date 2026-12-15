@@ -8,7 +8,10 @@ import { readFileSync } from "node:fs";
 import { isoCBOR } from "@simplewebauthn/server/helpers";
 import { Miniflare } from "miniflare";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { upload } from "../domain/document";
 import { snapshot, termId } from "../domain/term";
+import { model, monthlyCap, reservation, reserve, settle } from "./budget";
+import { extract } from "./extract";
 import { type Bindings, live } from "./live";
 
 const host = "school.snkisk.com",
@@ -22,10 +25,15 @@ beforeEach(async () => {
 		d1Databases: ["DB"],
 	});
 	const DB = await mf.getD1Database("DB");
-	const schema = readFileSync(
-		new URL("../../migrations/0001_school.sql", import.meta.url),
-		"utf8",
-	);
+	const schema =
+		readFileSync(
+			new URL("../../migrations/0002_ai_usage.sql", import.meta.url),
+			"utf8",
+		) +
+		readFileSync(
+			new URL("../../migrations/0001_school.sql", import.meta.url),
+			"utf8",
+		);
 	await DB.batch(
 		schema
 			.split(";")
@@ -256,4 +264,148 @@ test("anonymous, expired, cross-origin and rate-limited requests fail closed", a
 	expect((await request("auth/register/options", "POST")).status).toBe(429);
 	const page = await app.request(origin, {}, env);
 	expect(page.headers.get("x-frame-options")).toBe("DENY");
+});
+
+test("document import requires a scoped session, configuration and explicit consent", async () => {
+	const s = await enter();
+	expect((await request("import", "POST")).status).toBe(401);
+	expect((await request("import", "POST", s)).status).toBe(503);
+	Object.assign(env, {
+		OPENAI_API_KEY: "fixture",
+		AI_MONTHLY_USD: "1",
+		AI_ENABLED: "1",
+	});
+	expect((await request("import", "GET", s)).status).toBe(200);
+	expect(
+		(
+			await request("import", "POST", s, {
+				id: crypto.randomUUID(),
+				source: { type: "text", text: "数学" },
+			})
+		).status,
+	).toBe(400);
+	expect(
+		(
+			await request("import", "POST", s, {
+				consent: true,
+				id: crypto.randomUUID(),
+				source: { type: "image/png", data: "AAAAAAAA" },
+			})
+		).status,
+	).toBe(400);
+	expect((await request("import", "POST", { ...s, scope: "old" })).status).toBe(
+		401,
+	);
+	env.AUTH_LIMIT.limit = async () => ({ success: false });
+	expect((await request("import", "POST", s)).status).toBe(429);
+});
+test("one monthly pool across two accounts, atomic last slot and conservative failure", async () => {
+	const a = await enter(),
+		b = await enter(),
+		db = env.DB;
+	expect(monthlyCap("-1")).toBe(0);
+	expect(monthlyCap("1e3")).toBe(0);
+	expect(monthlyCap("1")).toBe(1000000);
+	expect(reservation).toBe(318432);
+	await db
+		.prepare("INSERT INTO ai_usage VALUES('old','2020-01',1000000,1)")
+		.run();
+	expect(await reserve(db, "x", "old", reservation)).toBe(false);
+	const ids = ["a", "b"];
+	const allowed = await Promise.all(
+		[a, b].map((s, i) => reserve(db, ids[i], s.scope, reservation)),
+	);
+	const boundary = await db
+		.prepare(
+			"SELECT strftime('%Y-%m','now')<>strftime('%Y-%m','now','+120 seconds') AS closed",
+		)
+		.first<number>("closed");
+	if (boundary) {
+		expect(allowed).toEqual([false, false]);
+		return;
+	}
+	expect(allowed.filter(Boolean)).toHaveLength(1);
+	const id = ids[allowed.indexOf(true)];
+	const amount = () =>
+		db
+			.prepare("SELECT amount FROM ai_usage WHERE id=?")
+			.bind(id)
+			.first("amount");
+	expect(await reserve(db, id, b.scope, 1000000)).toBe(false);
+	await settle(db, id, 0, 1);
+	expect(await amount()).toBe(reservation);
+	await settle(db, id, 101, 2);
+	await settle(db, id, 1, 1);
+	expect(await amount()).toBe(85);
+	expect(await reserve(db, "c", a.scope, reservation + 84)).toBe(false);
+	expect(await reserve(db, "d", b.scope, reservation + 85)).toBe(true);
+});
+test("only send the selected source once; provider failure retains the reservation", async () => {
+	const { scope } = await enter();
+	Object.assign(env, {
+		OPENAI_API_KEY: "fixture",
+		AI_MONTHLY_USD: "3",
+		AI_ENABLED: "1",
+	});
+	for (const source of [
+		{ type: "text", text: "数学" },
+		{ type: "application/pdf", data: btoa("%PDF-1.7") },
+		{ type: "image/jpeg", data: "/9j/AAAA" },
+	]) {
+		const input = upload.parse({
+			id: crypto.randomUUID(),
+			consent: true,
+			source,
+		});
+		let calls = 0;
+		const send: typeof fetch = async (_url, init) => {
+			calls++;
+			const body = JSON.parse(String(init?.body));
+			expect(body.store).toBe(false);
+			expect(body.text.format.strict).toBe(true);
+			expect(body.input[0].content[0].type).toBe(
+				source.type === "text"
+					? "input_text"
+					: source.type === "image/jpeg"
+						? "input_image"
+						: "input_file",
+			);
+			return Response.json({
+				model,
+				status: "completed",
+				usage: { input_tokens: 100, output_tokens: 10 },
+				output: [
+					{
+						type: "message",
+						content: [{ type: "output_text", text: '{"items":[]}' }],
+					},
+				],
+			});
+		};
+		const result = await extract(env, scope, input, send);
+		if (result.status === 429) {
+			expect(
+				await env.DB.prepare(
+					"SELECT strftime('%Y-%m','now')<>strftime('%Y-%m','now','+120 seconds') AS closed",
+				).first("closed"),
+			).toBe(1);
+			return;
+		}
+		expect(result.status).toBe(200);
+		expect((await extract(env, scope, input, send)).status).toBe(429);
+		expect(calls).toBe(1);
+		const failed = { ...input, id: crypto.randomUUID() };
+		expect(
+			(
+				await extract(env, scope, failed, async () => {
+					throw Error();
+				})
+			).status,
+		).toBe(502);
+		expect(
+			await env.DB.prepare("SELECT amount FROM ai_usage WHERE id=?")
+				.bind(failed.id)
+				.first("amount"),
+		).toBe(reservation);
+	}
 });

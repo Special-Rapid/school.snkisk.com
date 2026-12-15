@@ -104,8 +104,13 @@ export async function termApi(
 		const id = academicTerm.safeParse(c.req.header("X-School-Term") ?? termId);
 		return id.success ? c.json(await read(id.data)) : c.body(null, 400);
 	});
-	app.put("/api/term", bodyLimit({ maxSize: 8192 }), async (c) => {
-		const parsed = mutation.safeParse(await c.req.json().catch(() => null));
+	app.put("/api/term", bodyLimit({ maxSize: 65536 }), async (c) => {
+		const raw = await c.req.arrayBuffer();
+		const parsed = mutation.safeParse(
+			await new Response(raw).json().catch(() => null),
+		);
+		if (raw.byteLength > 8192 && parsed.data?.change.kind !== "import")
+			return c.body(null, 413);
 		if (!parsed.success || parsed.data.version === Number.MAX_SAFE_INTEGER)
 			return c.body(null, 400);
 		const { id, version, change, requestId } = parsed.data;

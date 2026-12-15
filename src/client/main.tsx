@@ -15,6 +15,7 @@ import { type Change, type Snapshot, termLabel } from "../domain/term";
 import { AttendanceEditor, AttendanceList } from "./Attendance";
 import { Gate, SessionControls } from "./Gate";
 import { Home } from "./Home";
+import { ImportEditor } from "./ImportEditor";
 import { LessonEditor } from "./LessonEditor";
 import { Planner } from "./Planner";
 import p from "./planning.module.css";
@@ -27,6 +28,7 @@ import { CourseEditor, Terms } from "./Terms";
 import { WorkEditor, WorkList } from "./Work";
 
 type Editor =
+	| { kind: "import" }
 	| { kind: "course" }
 	| { kind: "reminder" }
 	| { kind: "work"; id: string }
@@ -87,6 +89,8 @@ function useClock() {
 }
 function success(change: Change) {
 	switch (change.kind) {
+		case "import":
+			return `${change.entries.length}件を取り込みました`;
 		case "setCourse":
 			return "所属コースを保存しました";
 		case "setReminder":
@@ -226,6 +230,19 @@ function App({ scope }: { scope?: string }) {
 							mark={(item) => setEditor({ kind: "attendance", id: item.id })}
 							settings={() => setEditor({ kind: "reminder" })}
 						/>
+						{(page.id === "settings" ||
+							page.id === "subjects" ||
+							page.id === "schedule") && (
+							<button
+								type="button"
+								onClick={() => setEditor({ kind: "import" })}
+							>
+								書類から取り込む
+							</button>
+						)}
+						{editor?.kind === "import" && (
+							<ImportEditor base={base} onRefresh={setBase} onClose={close} />
+						)}
 						{page.id === "settings" && (
 							<Terms
 								data={base.data}

@@ -12,12 +12,17 @@ import {
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
+import { upload } from "../domain/document";
 import { emptyTerm, termId } from "../domain/term";
 import { termApi } from "./api";
+import { available, extract } from "./extract";
 
 type Account = { owner: string; scope: string; expires: number };
 export type Bindings = {
 	DB: D1Database;
+	OPENAI_API_KEY?: string;
+	AI_ENABLED?: string;
+	AI_MONTHLY_USD?: string;
 	ASSETS: { fetch: (r: Request) => Promise<Response> };
 	AUTH_LIMIT: {
 		limit: (opts: { key: string }) => Promise<{ success: boolean }>;
@@ -241,6 +246,20 @@ export function live(origin: string) {
 		c.set("account", account);
 		await next();
 	});
+	app.get("/api/import", (c) => c.json({ available: available(c.env) }));
+	app.post(
+		"/api/import",
+		bodyLimit({ maxSize: 4 * 1024 * 1024 + 1024 }),
+		async (c) => {
+			if (!available(c.env)) return c.body(null, 503);
+			const { scope, owner } = c.get("account");
+			if (!(await c.env.AUTH_LIMIT.limit({ key: `import:${owner}` })).success)
+				return c.body(null, 429);
+			const parsed = upload.safeParse(await c.req.json().catch(() => null));
+			if (!parsed.success) return c.body(null, 400);
+			return extract(c.env, scope, parsed.data);
+		},
+	);
 	app.get("/api/session", (c) => {
 		const { scope, expires } = c.get("account");
 		return c.json({ scope, expires });

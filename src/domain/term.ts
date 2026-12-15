@@ -10,6 +10,7 @@ export function termLabel(id: string) {
 }
 export const courseName = z.string().trim().max(60);
 export const events = {
+	import: "書類の取り込み",
 	setCourse: "所属コースの変更",
 	setReminder: "通知設定の変更",
 	setWork: "課題の記録",
@@ -67,7 +68,18 @@ export function emptyTerm(): Term {
 	return { format: 1, work: [], subjects: [], lessons: [], records: [] };
 }
 
+const entry = z.discriminatedUnion("kind", [
+	z.strictObject({ kind: z.literal("addSubject"), value: subject }),
+	z.strictObject({ kind: z.literal("editSubject"), value: subject }),
+	z.strictObject({ kind: z.literal("addLesson"), value: lesson }),
+	z.strictObject({ kind: z.literal("editLesson"), value: lesson }),
+]);
+export type Entry = z.infer<typeof entry>;
 const change = z.discriminatedUnion("kind", [
+	z.strictObject({
+		kind: z.literal("import"),
+		entries: z.array(entry).min(1).max(20),
+	}),
 	z.strictObject({ kind: z.literal("setCourse"), value: courseName }),
 	z.strictObject({ kind: z.literal("setReminder"), value: reminderMinutes }),
 	z.strictObject({
@@ -180,6 +192,17 @@ function termProblem({ subjects, lessons, records, work }: Term) {
 function applyChange(term: Term, action: Change, now: string): Term {
 	const { subjects, lessons } = term;
 	switch (action.kind) {
+		case "import": {
+			if (
+				new Set(action.entries.map((row) => row.value.id)).size !==
+				action.entries.length
+			)
+				throw new InvalidChange("同じ項目の変更が複数あります。");
+			return action.entries.reduce(
+				(data, row) => applyChange(data, row, now),
+				term,
+			);
+		}
 		case "setCourse":
 			return { ...term, courseName: courseName.parse(action.value) };
 		case "setReminder":

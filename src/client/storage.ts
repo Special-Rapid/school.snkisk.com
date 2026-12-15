@@ -24,15 +24,15 @@ const selected = academicTerm.safeParse(
 );
 export const activeTerm = selected.success ? selected.data : termId;
 const url = "/api/term";
-async function request(id: string, init: RequestInit = {}) {
-	const res = await fetch(url, {
+export async function request(id: string, init: RequestInit = {}, path = url) {
+	const res = await fetch(path, {
 		...init,
 		headers: {
 			...headers,
 			"X-School-Term": id,
 			...(scope ? { "X-School-Scope": scope } : {}),
 		},
-		signal: AbortSignal.timeout(8000),
+		signal: AbortSignal.timeout(path === "/api/import" ? 75000 : 8000),
 	});
 	if (res.status === 401 && scope)
 		window.dispatchEvent(new Event("school-expired"));
