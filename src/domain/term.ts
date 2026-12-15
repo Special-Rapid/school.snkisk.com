@@ -14,6 +14,7 @@ export const coursework = z
 	.refine((x) => x.recognized <= x.submitted && x.submitted <= x.completed);
 export type Coursework = z.infer<typeof coursework>;
 export const noWork: Coursework = { completed: 0, submitted: 0, recognized: 0 };
+const reminderMinutes = z.literal([-1, 0, 15, 60]);
 const contents = z.strictObject({
 	format: z.literal(1),
 	work: z
@@ -24,6 +25,7 @@ const contents = z.strictObject({
 	records: z
 		.array(z.strictObject({ lessonId: z.uuid(), value: attendance }))
 		.default([]),
+	reminderMinutes: reminderMinutes.optional(),
 });
 export type Term = z.infer<typeof contents>;
 export const termData = contents.refine((term) => !termProblem(term));
@@ -39,6 +41,7 @@ export function emptyTerm(): Term {
 }
 
 const change = z.discriminatedUnion("kind", [
+	z.strictObject({ kind: z.literal("setReminder"), value: reminderMinutes }),
 	z.strictObject({
 		kind: z.literal("setWork"),
 		id: z.uuid(),
@@ -149,6 +152,8 @@ function termProblem({ subjects, lessons, records, work }: Term) {
 function applyChange(term: Term, action: Change, now: string): Term {
 	const { subjects, lessons } = term;
 	switch (action.kind) {
+		case "setReminder":
+			return { ...term, reminderMinutes: reminderMinutes.parse(action.value) };
 		case "setWork": {
 			if (!subjects.some((s) => s.id === action.id))
 				throw new InvalidChange("科目が見つかりません。");

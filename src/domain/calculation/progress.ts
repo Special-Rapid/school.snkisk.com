@@ -132,6 +132,8 @@ export function buildProgress(term: Term, now: string) {
 		unknownUnits: sum((r) => r.unknownUnits),
 		pending: sum((r) => r.pending.length),
 		pendingUnits: sum((r) => r.pendingUnits),
+		knownLimit: sum((r) => r.subject.exemptionLimit ?? 0),
+		absenceMargin: sum((r) => r.absenceMargin ?? 0),
 		unknownLimits: rows.filter((r) => r.subject.exemptionLimit === null).length,
 		remaining: sum((r) => r.remaining),
 		submitted: sum((r) => r.submitted),

@@ -254,3 +254,17 @@ test("D1 rejects future attendance, preserves the winning mark and requires an e
 	expect((await write(payload(5, remove))).status).toBe(200);
 	expect((await read()).data).toEqual({ ...emptyTerm(), subjects: [example] });
 }, 20000);
+
+test("changing reminders shares the term revision and persists across reloads", async () => {
+	await start();
+	expect(
+		(await write(payload(0, { kind: "setReminder", value: 60 }))).status,
+	).toBe(200);
+	expect(
+		(await write(payload(0, { kind: "setReminder", value: -1 }))).status,
+	).toBe(409);
+	await start();
+	expect((await read()).data.reminderMinutes).toBe(60);
+	expect((await write(payload(1))).status).toBe(200);
+	expect((await read()).data.reminderMinutes).toBe(60);
+});

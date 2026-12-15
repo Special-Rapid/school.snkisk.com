@@ -1,10 +1,12 @@
 import {
 	BookOpen,
+	Calculator,
 	CalendarDays,
 	ClipboardCheck,
 	LayoutDashboard,
 	Monitor,
 	NotebookPen,
+	Settings,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -14,6 +16,9 @@ import { AttendanceEditor, AttendanceList } from "./Attendance";
 import { Gate, SessionControls } from "./Gate";
 import { Home } from "./Home";
 import { LessonEditor } from "./LessonEditor";
+import { Planner } from "./Planner";
+import p from "./planning.module.css";
+import { ReminderEditor, Reminders } from "./Reminders";
 import { type CalendarView, Schedule } from "./Schedule";
 import { SubjectEditor, SubjectList } from "./Subjects";
 import { readTerm } from "./storage";
@@ -21,6 +26,7 @@ import s from "./subject.module.css";
 import { WorkEditor, WorkList } from "./Work";
 
 type Editor =
+	| { kind: "reminder" }
 	| { kind: "work"; id: string }
 	| { kind: "attendance"; id: string }
 	| { kind: "subject"; id?: string }
@@ -36,6 +42,7 @@ const pages = [
 	{ id: "attendance", label: "出欠", title: "出欠管理", Icon: ClipboardCheck },
 	{ id: "work", label: "課題", title: "放送視聴課題", Icon: NotebookPen },
 	{ id: "subjects", label: "科目", title: "履修科目", Icon: BookOpen },
+	{ id: "plan", label: "試算", title: "出席シミュレーター", Icon: Calculator },
 ];
 function currentPage() {
 	return (
@@ -71,6 +78,8 @@ function useClock() {
 }
 function success(change: Change) {
 	switch (change.kind) {
+		case "setReminder":
+			return "通知設定を保存しました";
 		case "setWork":
 			return "課題の記録を保存しました";
 		case "setAttendance":
@@ -99,6 +108,7 @@ function App({ scope }: { scope?: string }) {
 			const target = currentPage();
 			if (target.id === "schedule") select(calendarView());
 			setPage(target);
+			setNotice("");
 			window.scrollTo(0, 0);
 			document.querySelector("main")?.focus({ preventScroll: true });
 		}
@@ -192,6 +202,17 @@ function App({ scope }: { scope?: string }) {
 				{!base && !error && <p role="status">読み込み中…</p>}
 				{base && (
 					<>
+						<Reminders
+							key={base.data.reminderMinutes ?? 0}
+							data={base.data}
+							now={now}
+							mark={(item) => setEditor({ kind: "attendance", id: item.id })}
+							settings={() => setEditor({ kind: "reminder" })}
+						/>
+						{page.id === "plan" && <Planner data={base.data} now={now} />}
+						{editor?.kind === "reminder" && (
+							<ReminderEditor base={base} onClose={close} onRefresh={setBase} />
+						)}
 						{page.id === "home" && (
 							<Home
 								data={base.data}
@@ -289,6 +310,16 @@ function App({ scope }: { scope?: string }) {
 					{notice}
 				</div>
 				<footer>
+					{base && (
+						<button
+							className={p.settings}
+							type="button"
+							onClick={() => setEditor({ kind: "reminder" })}
+						>
+							<Settings size={16} />
+							通知設定
+						</button>
+					)}
 					<Monitor size={16} />
 					{scope
 						? "個人用の試算です。正式な認定結果は学校で確認してください。"

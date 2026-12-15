@@ -39,3 +39,13 @@ known exemption limit and the subject's shortfall. With no limit set, use
 the entered recognition and flag the unknown limit. Preserve excess counts
 when the estimate falls. Never transfer them to another subject. Sum only
 after calculating each subject. See [worked cases](../work.test.ts).
+
+## Attendance planning
+
+The [planner](plan.ts) adds only previously unscheduled units to A + F and
+subtracts hypothetical absences from F. A target is a total for the term,
+including already recognized work. Additional attendance is the positive
+part of R minus forecast attendance minus target. Separately subtract
+submitted and planned submissions from estimated counts, floored at zero.
+Neither submission grants attendance. An unknown M makes the calculation
+provisional. Scenarios and editable consultation text stay in memory.

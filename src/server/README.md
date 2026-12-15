@@ -61,3 +61,12 @@ cancelling or deleting the lesson. The same revision check covers each edit.
 ## Coursework
 
 A missing work list in a legacy document defaults to empty. Each subject has at most one cumulative record. Reset all three counts to zero to remove it before deleting a subject. Attendance corrections leave these counts intact.
+
+## In-app reminders
+
+The optional term field `reminderMinutes` uses the same conditional write
+as attendance. Missing or zero means the lesson end, 15 and 60 are delays
+in minutes and -1 disables reminders. Reload older tabs after upgrading.
+Retain this field in the reader when rolling back UI features. Earlier strict
+readers cannot open documents with the setting. Snoozes last only until
+reload, a setting change or sign-out.
