@@ -49,7 +49,11 @@ function Welcome() {
 					: await startAuthentication({ optionsJSON });
 			await auth(`${mode}/verify`, response);
 			notify();
-			history.replaceState(null, "", "/#home");
+			history.replaceState(
+				null,
+				"",
+				`${location.pathname + location.search}#home`,
+			);
 			location.reload();
 		} catch (e) {
 			setBusy(false);
@@ -96,7 +100,7 @@ function Welcome() {
 			<details>
 				<summary>保存する情報と削除方法</summary>
 				<p>
-					ログインに使う公開鍵と識別子、入力した科目・授業・出欠・課題の記録をCloudflare上に保存し、本人確認と学習状況の表示に使います。端末の生体情報は受け取りません。氏名や学籍番号は入力しないでください。
+					ログインに使う公開鍵と識別子、入力した所属コース・科目・授業・出欠・課題の記録と変更履歴をCloudflare上に保存し、本人確認と学習状況の表示に使います。端末の生体情報は受け取りません。氏名や学籍番号は入力しないでください。
 				</p>
 				<p>
 					ログインは最長7日間です。別の端末でログインすると前のセッションは終了します。画面下の「アカウントを削除」から記録と登録を削除できます。端末のパスキーは端末側で削除してください。
@@ -264,7 +268,7 @@ export function SessionControls({
 			busy ||
 			(remove &&
 				!window.confirm(
-					"全科目、授業、出欠、課題とアカウントを削除します。元に戻せません。削除しますか？",
+					"全学期の科目、授業、出欠、課題、変更履歴とアカウントを削除します。元に戻せません。削除しますか？",
 				))
 		)
 			return;

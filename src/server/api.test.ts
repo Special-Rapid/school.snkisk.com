@@ -3,7 +3,11 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { type Change, emptyTerm, snapshot, termId } from "../domain/term";
 import { localApi } from "./api";
 
-const headers = { "X-School-Local": "1", "Content-Type": "application/json" };
+const headers = {
+	"X-School-Term": termId,
+	"X-School-Local": "1",
+	"Content-Type": "application/json",
+};
 const example = {
 	id: crypto.randomUUID(),
 	name: "Example",
@@ -63,7 +67,10 @@ test("the legacy record is imported just once, including after deleting the last
 			.status,
 	).toBe(200);
 	await start();
-	expect((await read()).data).toEqual(emptyTerm());
+	expect((await read()).data).toEqual({
+		...emptyTerm(),
+		recent: [{ version: 1, kind: "removeSubject" }],
+	});
 	expect(await db.prepare("SELECT * FROM subjects").first()).toMatchObject({
 		name: "Example",
 		version: 5,
@@ -84,6 +91,19 @@ test("a malformed legacy subject cannot silently become an empty term", async ()
 test("only same-origin clients using the new protocol can write valid data", async () => {
 	await start();
 	const original = await read();
+	const legacy = { "X-School-Local": "1", "Content-Type": "application/json" };
+	expect(
+		(
+			await api.request("/api/term", {
+				method: "PUT",
+				headers: legacy,
+				body: JSON.stringify(payload(0)),
+			})
+		).status,
+	).toBe(400);
+	expect(
+		await (await api.request("/api/term", { headers: legacy })).json(),
+	).toEqual(original);
 	expect(original).toEqual({
 		id: termId,
 		version: 0,
@@ -252,7 +272,9 @@ test("D1 rejects future attendance, preserves the winning mark and requires an e
 	expect((await read()).data.records).toHaveLength(1);
 	expect((await write(payload(4, { ...mark, value: null }))).status).toBe(200);
 	expect((await write(payload(5, remove))).status).toBe(200);
-	expect((await read()).data).toEqual({ ...emptyTerm(), subjects: [example] });
+	const { recent, ...remaining } = (await read()).data;
+	expect(recent).toHaveLength(6);
+	expect(remaining).toEqual({ ...emptyTerm(), subjects: [example] });
 }, 20000);
 
 test("changing reminders shares the term revision and persists across reloads", async () => {
@@ -268,3 +290,29 @@ test("changing reminders shares the term revision and persists across reloads", 
 	expect((await write(payload(1))).status).toBe(200);
 	expect((await read()).data.reminderMinutes).toBe(60);
 });
+
+test("an unvisited term starts empty and keeps only its 30 most recent operations", async () => {
+	await start();
+	const id = "2025-spring";
+	const h = { ...headers, "X-School-Term": id };
+	const original = await read();
+	for (let v = 0; v < 31; v++) {
+		const res = await api.request("/api/term", {
+			method: "PUT",
+			headers: h,
+			body: JSON.stringify({
+				...payload(v, { kind: "setCourse", value: `Course ${v}` }),
+				id,
+			}),
+		});
+		expect(res.status).toBe(200);
+	}
+	const value = snapshot.parse(
+		await (await api.request("/api/term", { headers: h })).json(),
+	);
+	expect(value.data.courseName).toEqual("Course 30");
+	expect(value.data.recent?.map((x) => x.version)).toEqual(
+		Array.from({ length: 30 }, (_, i) => 31 - i),
+	);
+	expect(await read()).toEqual(original);
+}, 15000);

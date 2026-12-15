@@ -111,6 +111,7 @@ function request(
 	s?: Session,
 	body: unknown = {},
 	source = origin,
+	semester = termId,
 ) {
 	return app.request(
 		`${origin}/api/${path}`,
@@ -120,6 +121,7 @@ function request(
 				Origin: source,
 				"Content-Type": "application/json",
 				"X-School-Local": "1",
+				"X-School-Term": semester,
 				Cookie: s?.cookie ?? "",
 				"X-School-Scope": s?.scope ?? "",
 			},
@@ -183,6 +185,34 @@ test("only the current session sees a learner's records, including after relogin
 	expect((await request("term", "PUT", a, change)).status).toBe(200);
 	expect((await request("term", "PUT", a, change)).status).toBe(409);
 	expect((await read(b)).data.subjects).toEqual([]);
+	const id = "2027-spring";
+	const newSubject = { ...value, name: "English", credits: 3 };
+	const create = {
+		...change,
+		id,
+		change: { kind: "addSubject", value: newSubject },
+	};
+	expect((await request("term", "PUT", a, create)).status).toBe(400);
+	const results = await Promise.all(
+		[1, 2].map(() => request("term", "PUT", a, create, origin, id)),
+	);
+	expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+	const get = async (s: Session) =>
+		snapshot.parse(
+			await (await request("term", "GET", s, {}, origin, id)).json(),
+		);
+	expect((await get(a)).data).toMatchObject({
+		subjects: [newSubject],
+		recent: [{ version: 1, kind: "addSubject" }],
+	});
+	expect((await get(b)).data.subjects).toEqual([]);
+	expect((await request("term", "PUT", b, create, origin, id)).status).toBe(
+		200,
+	);
+	expect((await read(a)).data.subjects).toEqual([value]);
+	expect(
+		(await request("term", "GET", a, {}, origin, "other:2027-spring")).status,
+	).toBe(400);
 	const next = await enter(key, false);
 	expect((await request("session", "GET", a)).status).toBe(401);
 	expect((await read(next)).data.subjects).toEqual([value]);
@@ -190,7 +220,8 @@ test("only the current session sees a learner's records, including after relogin
 	expect((await request("term", "GET", next)).status).toBe(401);
 	expect(
 		await env.DB.prepare("SELECT count(*) AS n FROM terms").first("n"),
-	).toBe(1);
+	).toBe(2);
+	expect((await get(b)).data.subjects).toEqual([newSubject]);
 	expect((await read(b)).version).toBe(0);
 	expect((await request("logout", "POST", b)).status).toBe(204);
 	expect((await request("session", "GET", b)).status).toBe(401);
