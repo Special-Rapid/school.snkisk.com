@@ -57,9 +57,11 @@ export function SubjectEditor({
 				record
 					? {
 							action: { kind: "removeSubject", id },
-							blocked: props.base.data.lessons.some((x) => x.subjectId === id)
-								? "予定がある科目は削除できません。中止した予定も対象です。"
-								: undefined,
+							blocked: props.base.data.work.some((x) => x.subjectId === id)
+								? "課題の記録がある科目は削除できません。"
+								: props.base.data.lessons.some((x) => x.subjectId === id)
+									? "予定がある科目は削除できません。中止した予定も対象です。"
+									: undefined,
 							label: `「${record.name}」を削除しますか？ この操作は取り消せません。`,
 						}
 					: undefined

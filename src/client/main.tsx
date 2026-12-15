@@ -4,6 +4,7 @@ import {
 	ClipboardCheck,
 	LayoutDashboard,
 	Monitor,
+	NotebookPen,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,8 +17,10 @@ import { type CalendarView, Schedule } from "./Schedule";
 import { SubjectEditor, SubjectList } from "./Subjects";
 import { readTerm } from "./storage";
 import s from "./subject.module.css";
+import { WorkEditor, WorkList } from "./Work";
 
 type Editor =
+	| { kind: "work"; id: string }
 	| { kind: "attendance"; id: string }
 	| { kind: "subject"; id?: string }
 	| { kind: "lesson"; id?: string; date: string; subjectId?: string };
@@ -30,6 +33,7 @@ const pages = [
 		Icon: CalendarDays,
 	},
 	{ id: "attendance", label: "出欠", title: "出欠管理", Icon: ClipboardCheck },
+	{ id: "work", label: "課題", title: "放送視聴課題", Icon: NotebookPen },
 	{ id: "subjects", label: "科目", title: "履修科目", Icon: BookOpen },
 ];
 function currentPage() {
@@ -66,6 +70,8 @@ function useClock() {
 }
 function success(change: Change) {
 	switch (change.kind) {
+		case "setWork":
+			return "課題の記録を保存しました";
 		case "setAttendance":
 			return change.value ? "出欠を保存しました" : "未確認に戻しました";
 		case "addLesson":
@@ -242,6 +248,21 @@ function App() {
 								base={base}
 								onClose={close}
 								onRefresh={setBase}
+							/>
+						)}
+						{page.id === "work" && (
+							<WorkList
+								data={base.data}
+								now={now}
+								edit={(id) => setEditor({ kind: "work", id })}
+							/>
+						)}
+						{editor?.kind === "work" && (
+							<WorkEditor
+								id={editor.id}
+								base={base}
+								onRefresh={setBase}
+								onClose={close}
 							/>
 						)}
 						{page.id === "subjects" && (

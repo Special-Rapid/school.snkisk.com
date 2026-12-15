@@ -57,7 +57,9 @@ export function ProgressRow({ row, edit, add }: Props) {
 					required={subject.requiredUnits}
 				/>
 				<span className={h.caption}>
-					<span>暫定課題 {row.assignments}枚</span>
+					<span>
+						暫定課題 {row.assignments}枚 · 未提出 {row.remaining}枚
+					</span>
 					<span>今後の確定授業 {row.future}単位時間</span>
 				</span>
 				{row.provisionalExtra !== null && row.provisionalExtra > 0 && (
