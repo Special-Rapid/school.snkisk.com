@@ -1,9 +1,16 @@
-# Local term storage
+# Term storage
 
-This prototype is for a single fictional learner in one term on loopback only.
-There is no authentication. Do not deploy this API or enter student records.
+## Hosted app
 
-## Source of truth
+The [Worker](worker.ts) serves the Vite build and [passkey API](live.ts) on a single HTTPS origin. Registration creates one account and its empty term in a D1 batch. Each challenge lasts five minutes and is single use. A verified sign-in rotates the session and the tab scope. One session per account lasts up to seven days. Logout revokes it. Account deletion removes the term and registration together. A device may still list the old passkey. There is no email recovery.
+
+The service derives the term key from the authenticated account. A tab presents its original session scope on term requests and account actions. A stale tab cannot save drafts under a different account. A write checks the active session again in the same statement as the revision. The local import never runs here.
+
+Build with `npm run verify`. Copy [the example](../../wrangler.example.json) to an ignored `.wrangler/production.json`, prefix the entry point, assets and migrations paths with `../` and supply the dedicated D1 ID. Confirm the exact origin and binding before running Wrangler with `-c .wrangler/production.json`. Check `deploy --dry-run`, apply [migrations](../../migrations) to the target before deploying and verify the unauthenticated API and sign-in after deployment. On first deployment failure stop serving the new route if necessary and retain D1. For subsequent changes restore a compatible Worker version. Never point the local API at hosted data.
+
+## Local development
+
+Use one fictional learner on loopback. The unauthenticated development API must stay local.
 
 One local D1 row holds the fixed term key, a monotonically increasing revision,
 the most recent mutation ID and a versioned JSON document. A term is a small
@@ -50,3 +57,7 @@ zero. For partial attendance, a null credit is pending and zero is an
 explicit result. Either can be corrected later. Only a location correction
 is allowed on a recorded lesson. Clear attendance explicitly before moving,
 cancelling or deleting the lesson. The same revision check covers each edit.
+
+## Coursework
+
+A missing work list in a legacy document defaults to empty. Each subject has at most one cumulative record. Reset all three counts to zero to remove it before deleting a subject. Attendance corrections leave these counts intact.

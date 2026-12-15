@@ -1,7 +1,7 @@
 import { type Attendance, earned, timing } from "../attendance.ts";
 import { byTime, type Lesson, ownUnits } from "../lesson.ts";
 import type { Subject } from "../subject.ts";
-import type { Term } from "../term.ts";
+import { type Coursework, noWork, type Term } from "../term.ts";
 import { initialAssignments } from "./initialAssignments.ts";
 
 function sumUnits(items: Lesson[]) {
@@ -12,6 +12,7 @@ function forSubject(
 	items: Lesson[],
 	marks: Map<string, Attendance>,
 	now: string,
+	counts: Coursework,
 ) {
 	const {
 		requiredUnits: required,
@@ -59,7 +60,16 @@ function forSubject(
 	const provisionalGap = Math.max(0, required - (scheduled - missed) - other);
 	const extra = (need: number) =>
 		limit === null ? null : Math.max(0, need - limit);
+	const assignments =
+		limit === null ? provisionalGap : Math.min(limit, provisionalGap);
+	const recognizedUnits = Math.min(counts.recognized, limit ?? required, gap);
 	return {
+		...counts,
+		recognizedUnits,
+		afterRecognition: gap - recognizedUnits,
+		remaining: Math.max(0, assignments - counts.submitted),
+		unconfirmedWork: counts.submitted - counts.recognized,
+		forecast: Math.min(projectedGap, limit ?? required),
 		subject,
 		attended,
 		progress,
@@ -78,8 +88,7 @@ function forSubject(
 		projectedGap,
 		plannedProgress: Math.min(gap, future),
 		provisionalGap,
-		assignments:
-			limit === null ? provisionalGap : Math.min(provisionalGap, limit),
+		assignments,
 		provisionalExtra: extra(provisionalGap),
 		additionalNow: extra(gap),
 		additionalAfterPlanned: extra(projectedGap),
@@ -95,12 +104,14 @@ export type SubjectProgress = ReturnType<typeof forSubject>;
 export function buildProgress(term: Term, now: string) {
 	const marks = new Map(term.records.map((r) => [r.lessonId, r.value]));
 	const lessons = [...term.lessons].sort(byTime);
+	const work = new Map(term.work.map((w) => [w.subjectId, w.counts]));
 	const rows = term.subjects.map((subject) =>
 		forSubject(
 			subject,
 			lessons.filter((l) => l.subjectId === subject.id),
 			marks,
 			now,
+			work.get(subject.id) ?? noWork,
 		),
 	);
 	const sum = (value: (row: SubjectProgress) => number) =>
@@ -122,6 +133,11 @@ export function buildProgress(term: Term, now: string) {
 		pending: sum((r) => r.pending.length),
 		pendingUnits: sum((r) => r.pendingUnits),
 		unknownLimits: rows.filter((r) => r.subject.exemptionLimit === null).length,
+		remaining: sum((r) => r.remaining),
+		submitted: sum((r) => r.submitted),
+		recognized: sum((r) => r.recognized),
+		unconfirmedWork: sum((r) => r.unconfirmedWork),
+		afterRecognition: sum((r) => r.afterRecognition),
 		assignments: sum((r) => r.assignments),
 		initial: sum((r) => r.initial),
 		gap: sum((r) => r.gap),

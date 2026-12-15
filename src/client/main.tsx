@@ -4,20 +4,24 @@ import {
 	ClipboardCheck,
 	LayoutDashboard,
 	Monitor,
+	NotebookPen,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { japanTime } from "../domain/lesson";
 import { type Change, type Snapshot, termName } from "../domain/term";
 import { AttendanceEditor, AttendanceList } from "./Attendance";
+import { Gate, SessionControls } from "./Gate";
 import { Home } from "./Home";
 import { LessonEditor } from "./LessonEditor";
 import { type CalendarView, Schedule } from "./Schedule";
 import { SubjectEditor, SubjectList } from "./Subjects";
 import { readTerm } from "./storage";
 import s from "./subject.module.css";
+import { WorkEditor, WorkList } from "./Work";
 
 type Editor =
+	| { kind: "work"; id: string }
 	| { kind: "attendance"; id: string }
 	| { kind: "subject"; id?: string }
 	| { kind: "lesson"; id?: string; date: string; subjectId?: string };
@@ -30,6 +34,7 @@ const pages = [
 		Icon: CalendarDays,
 	},
 	{ id: "attendance", label: "出欠", title: "出欠管理", Icon: ClipboardCheck },
+	{ id: "work", label: "課題", title: "放送視聴課題", Icon: NotebookPen },
 	{ id: "subjects", label: "科目", title: "履修科目", Icon: BookOpen },
 ];
 function currentPage() {
@@ -66,6 +71,8 @@ function useClock() {
 }
 function success(change: Change) {
 	switch (change.kind) {
+		case "setWork":
+			return "課題の記録を保存しました";
 		case "setAttendance":
 			return change.value ? "出欠を保存しました" : "未確認に戻しました";
 		case "addLesson":
@@ -82,7 +89,7 @@ function success(change: Change) {
 			return "科目を削除しました";
 	}
 }
-function App() {
+function App({ scope }: { scope?: string }) {
 	const [page, setPage] = useState(currentPage);
 	const now = useClock();
 	const today = now.slice(0, 10);
@@ -154,6 +161,7 @@ function App() {
 				<div className={s.bar}>
 					<img src="/mark.svg" width="40" height="40" alt="" />
 					<strong>Schooling Manager</strong>
+					{scope && <SessionControls scope={scope} />}
 					<span>
 						<CalendarDays size={17} />
 						{termName}
@@ -244,6 +252,21 @@ function App() {
 								onRefresh={setBase}
 							/>
 						)}
+						{page.id === "work" && (
+							<WorkList
+								data={base.data}
+								now={now}
+								edit={(id) => setEditor({ kind: "work", id })}
+							/>
+						)}
+						{editor?.kind === "work" && (
+							<WorkEditor
+								id={editor.id}
+								base={base}
+								onRefresh={setBase}
+								onClose={close}
+							/>
+						)}
 						{page.id === "subjects" && (
 							<SubjectList
 								subjects={base.data.subjects}
@@ -267,11 +290,21 @@ function App() {
 				</div>
 				<footer>
 					<Monitor size={16} />
-					ローカル試作版 · 架空のデータでお試しください。
+					{scope
+						? "個人用の試算です。正式な認定結果は学校で確認してください。"
+						: "ローカル試作版 · 架空のデータでお試しください。"}
+					{scope && <SessionControls scope={scope} remove />}
 				</footer>
 			</main>
 		</>
 	);
 }
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root)
+	createRoot(root).render(
+		import.meta.env.PROD ? (
+			<Gate>{(scope) => <App key={scope} scope={scope} />}</Gate>
+		) : (
+			<App />
+		),
+	);

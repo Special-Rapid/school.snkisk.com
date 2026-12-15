@@ -1,5 +1,5 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
@@ -53,21 +53,28 @@ export async function localApi(binding: D1Database) {
 			"CREATE TABLE IF NOT EXISTS terms (id TEXT PRIMARY KEY, version INTEGER NOT NULL, requestId TEXT, data TEXT NOT NULL)",
 		)
 		.run();
+	return termApi(binding);
+}
+
+export async function termApi(
+	binding: D1Database,
+	account?: { owner: string; scope: string },
+) {
+	const key = account ? `${account.owner}:${termId}` : termId;
 	const db = drizzle(binding);
-	const current = () =>
-		db.select().from(terms).where(eq(terms.id, termId)).get();
-	if (!(await current())) {
+	const current = () => db.select().from(terms).where(eq(terms.id, key)).get();
+	if (!account && !(await current())) {
 		await db
 			.insert(terms)
 			.values({
-				id: termId,
+				id: key,
 				version: 0,
 				requestId: null,
 				data: await seedData(binding),
 			})
 			.onConflictDoNothing();
 	}
-	const read = async () => snapshot.parse(await current());
+	const read = async () => snapshot.parse({ ...(await current()), id: termId });
 	const app = new Hono();
 	app.use("*", async (c, next) => {
 		c.header("Cache-Control", "no-store");
@@ -99,9 +106,19 @@ export async function localApi(binding: D1Database) {
 		const [written] = await db
 			.update(terms)
 			.set({ data, requestId, version: version + 1 })
-			.where(and(eq(terms.id, termId), eq(terms.version, version)))
+			.where(
+				and(
+					eq(terms.id, key),
+					eq(terms.version, version),
+					account
+						? sql`EXISTS (SELECT 1 FROM accounts WHERE owner = ${account.owner} AND scope = ${account.scope} AND expires > unixepoch())`
+						: undefined,
+				),
+			)
 			.returning();
-		return written ? c.json(snapshot.parse(written)) : c.body(null, 409);
+		return written
+			? c.json(snapshot.parse({ ...written, id: termId }))
+			: c.body(null, 409);
 	});
 	return app;
 }

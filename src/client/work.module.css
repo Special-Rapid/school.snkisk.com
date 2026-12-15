@@ -1,0 +1,68 @@
+.work {
+	max-width: 48rem;
+	margin: auto;
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+.overview {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 1rem 2.5rem;
+	margin: 20px 0;
+	padding-bottom: 20px;
+	border-bottom: 1px solid #44474c;
+	color: #d4d8df;
+	font-size: 0.9rem;
+}
+.overview strong {
+	display: block;
+	font-size: 1.45rem;
+	color: white;
+}
+.overview div:first-child strong {
+	color: #aed0ff;
+}
+.work p {
+	font-size: 0.9rem;
+	color: #c8ccd2;
+}
+.card {
+	border-radius: 16px;
+	background: #212224;
+	border: 1px solid #3f4146;
+	margin: 16px 0;
+}
+.card button {
+	width: 100%;
+	background: transparent;
+	text-align: left;
+	padding: 16px 18px;
+	border-radius: 16px 16px 0 0;
+	border: 0;
+	border-bottom: 1px solid #373a40;
+	flex-wrap: wrap;
+	gap: 6px;
+	color: #b4d3ff;
+}
+.card button:hover {
+	background: #292c31;
+}
+.topic {
+	font-weight: 650;
+	margin-right: auto;
+	color: white;
+	font-size: 1.125rem;
+}
+.details {
+	display: grid;
+	gap: 6px;
+	padding: 14px 18px;
+}
+.details p:nth-child(2) {
+	color: #fff;
+	margin-bottom: 4px;
+}
+.work p.alert,
+.alert {
+	color: #ffc483;
+}

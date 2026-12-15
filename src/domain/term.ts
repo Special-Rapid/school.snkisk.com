@@ -5,8 +5,20 @@ import { subject, units } from "./subject.ts";
 
 export const termId = "2026-fall";
 export const termName = "2026年度 後期";
+export const coursework = z
+	.strictObject({
+		completed: units,
+		submitted: units,
+		recognized: units,
+	})
+	.refine((x) => x.recognized <= x.submitted && x.submitted <= x.completed);
+export type Coursework = z.infer<typeof coursework>;
+export const noWork: Coursework = { completed: 0, submitted: 0, recognized: 0 };
 const contents = z.strictObject({
 	format: z.literal(1),
+	work: z
+		.array(z.strictObject({ subjectId: z.uuid(), counts: coursework }))
+		.default([]),
 	subjects: z.array(subject),
 	lessons: z.array(lesson).default([]),
 	records: z
@@ -23,10 +35,15 @@ export const snapshot = z.strictObject({
 });
 export type Snapshot = z.infer<typeof snapshot>;
 export function emptyTerm(): Term {
-	return { format: 1, subjects: [], lessons: [], records: [] };
+	return { format: 1, work: [], subjects: [], lessons: [], records: [] };
 }
 
 const change = z.discriminatedUnion("kind", [
+	z.strictObject({
+		kind: z.literal("setWork"),
+		id: z.uuid(),
+		value: coursework,
+	}),
 	z.strictObject({ kind: z.literal("addSubject"), value: subject }),
 	z.strictObject({ kind: z.literal("editSubject"), value: subject }),
 	z.strictObject({ kind: z.literal("removeSubject"), id: z.uuid() }),
@@ -49,7 +66,7 @@ export const mutation = z.strictObject({
 export type Mutation = z.infer<typeof mutation>;
 export class InvalidChange extends Error {}
 
-function termProblem({ subjects, lessons, records }: Term) {
+function termProblem({ subjects, lessons, records, work }: Term) {
 	if (subjects.length > 100) return "この試作版では100科目まで登録できます。";
 	if (lessons.length > 1000)
 		return "この試作版では予定を1,000件まで登録できます。";
@@ -70,6 +87,20 @@ function termProblem({ subjects, lessons, records }: Term) {
 		scheduled += item.scheduledUnits;
 		if (!Number.isSafeInteger(required) || !Number.isSafeInteger(scheduled))
 			return overflow;
+	}
+	const tracked = new Set<string>();
+	let total = 0;
+	for (const { subjectId, counts } of work) {
+		if (
+			!remaining.has(subjectId) ||
+			tracked.has(subjectId) ||
+			!coursework.safeParse(counts).success ||
+			!counts.completed
+		)
+			return "課題の記録と科目を確認してください。";
+		tracked.add(subjectId);
+		total += counts.completed;
+		if (!Number.isSafeInteger(total)) return "課題の合計が大きすぎます。";
 	}
 	const ids = new Map<string, Term["lessons"][number]>(),
 		slots = new Set<string>();
@@ -118,7 +149,17 @@ function termProblem({ subjects, lessons, records }: Term) {
 function applyChange(term: Term, action: Change, now: string): Term {
 	const { subjects, lessons } = term;
 	switch (action.kind) {
+		case "setWork": {
+			if (!subjects.some((s) => s.id === action.id))
+				throw new InvalidChange("科目が見つかりません。");
+			const counts = coursework.parse(action.value);
+			const work = term.work.filter((x) => x.subjectId !== action.id);
+			if (counts.completed) work.push({ subjectId: action.id, counts });
+			return { ...term, work };
+		}
 		case "removeSubject":
+			if (term.work.some((x) => x.subjectId === action.id))
+				throw new InvalidChange("課題の記録がある科目は削除できません。");
 			if (!subjects.some((s) => s.id === action.id))
 				throw new InvalidChange("科目が見つかりません。");
 			if (lessons.some((l) => l.subjectId === action.id))

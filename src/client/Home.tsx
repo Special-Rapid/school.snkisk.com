@@ -40,18 +40,20 @@ function Overview({ total }: { total: Total }) {
 					<span>単位時間</span>
 					<ProgressBar actual={total.progress} required={total.required} />
 				</div>
-				<div className={h.stat}>
-					<span>放送視聴課題（暫定）</span>
+				<a href="#work" className={h.stat}>
+					<span>提出まで残り（暫定）</span>
 					<strong>
-						{total.assignments}
+						{total.remaining}
 						<small>枚</small>
 					</strong>
 					<span>
-						{hasUnknownLimits
-							? `上限未設定 ${total.unknownLimits}科目を含む`
-							: "確定した出欠を反映"}
+						必要 {total.assignments}枚 · 提出済み {total.submitted}枚
 					</span>
-				</div>
+					{hasUnknownLimits && (
+						<span>上限未設定 {total.unknownLimits}科目</span>
+					)}
+					<ChevronRight size={18} />
+				</a>
 				<a href="#schedule/upcoming" className={h.stat}>
 					<span>今後の確定授業</span>
 					<strong>
@@ -75,6 +77,12 @@ function Overview({ total }: { total: Total }) {
 				</a>
 			</div>
 			<div className={h.totals}>
+				<span>
+					課題認定を反映した不足 <b>{total.afterRecognition}</b> 単位時間
+				</span>
+				<span>
+					認定待ち <b>{total.unconfirmedWork}</b> 枚
+				</span>
 				{total.attended > total.progress && (
 					<span>
 						必要時間に算入 <b>{total.progress}</b> 単位時間
@@ -121,7 +129,7 @@ function Overview({ total }: { total: Total }) {
 					</p>
 				)}
 				<p>
-					課題1枚で1単位時間を補えると仮定した試算です。提出状況と学校の認定結果は反映していません。
+					課題1枚で1単位時間を補えると仮定した試算です。提出だけでは不足は減りません。記録した認定分は「課題認定を反映した不足」にだけ反映します。
 				</p>
 			</details>
 		</>

@@ -6,10 +6,28 @@ import {
 	snapshot,
 } from "../domain/term";
 
-const headers = { "X-School-Local": "1", "Content-Type": "application/json" };
+let scope: string | undefined;
+export function attachSession(value: string) {
+	if (scope && scope !== value) throw Error("Reload required");
+	scope = value;
+}
+export const headers = {
+	"X-School-Local": "1",
+	"Content-Type": "application/json",
+};
 const url = "/api/term";
+async function request(init: RequestInit = {}) {
+	const res = await fetch(url, {
+		...init,
+		headers: { ...headers, ...(scope ? { "X-School-Scope": scope } : {}) },
+		signal: AbortSignal.timeout(8000),
+	});
+	if (res.status === 401 && scope)
+		window.dispatchEvent(new Event("school-expired"));
+	return res;
+}
 export async function readTerm(): Promise<Snapshot> {
-	const res = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+	const res = await request();
 	if (!res.ok) throw Error("Cannot load local term");
 	return snapshot.parse(await res.json());
 }
@@ -62,11 +80,9 @@ export async function reconcile(pending: Pending): Promise<Result> {
 }
 export async function save(pending: Pending): Promise<Result> {
 	try {
-		const res = await fetch(url, {
-			headers,
+		const res = await request({
 			method: "PUT",
 			body: JSON.stringify(pending.request),
-			signal: AbortSignal.timeout(8000),
 		});
 		if (res.ok) return compare(pending, snapshot.parse(await res.json()));
 		if (res.status === 422) {
