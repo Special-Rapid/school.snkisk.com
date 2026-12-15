@@ -35,6 +35,8 @@ export function CourseEditor(props: EditorProps) {
 		</RecordDialog>
 	);
 }
+const years = Array.from({ length: 100 }, (_, i) => String(2000 + i));
+const halves = ["spring", "fall"];
 export function Terms({
 	data,
 	course,
@@ -48,6 +50,7 @@ export function Terms({
 	const [nextYear, setYear] = useState(year),
 		[nextHalf, setHalf] = useState(half);
 	const next = `${nextYear}-${nextHalf}`;
+	const destination = new URLSearchParams({ term: next });
 	return (
 		<div className={p.plan}>
 			<h1>学期と設定</h1>
@@ -70,8 +73,11 @@ export function Terms({
 			<div className={p.controls}>
 				<label>
 					年度
-					<select value={nextYear} onChange={(e) => setYear(e.target.value)}>
-						{Array.from({ length: 100 }, (_, i) => 2000 + i).map((year) => (
+					<select
+						value={nextYear}
+						onChange={(e) => setYear(years[e.target.selectedIndex] ?? year)}
+					>
+						{years.map((year) => (
 							<option key={year} value={year}>
 								{year}年度
 							</option>
@@ -80,7 +86,10 @@ export function Terms({
 				</label>
 				<label>
 					学期
-					<select value={nextHalf} onChange={(e) => setHalf(e.target.value)}>
+					<select
+						value={nextHalf}
+						onChange={(e) => setHalf(halves[e.target.selectedIndex] ?? half)}
+					>
 						<option value="spring">前期</option>
 						<option value="fall">後期</option>
 					</select>
@@ -89,7 +98,7 @@ export function Terms({
 					type="button"
 					className={s.save}
 					disabled={next === activeTerm}
-					onClick={() => location.assign(`/?term=${next}#home`)}
+					onClick={() => location.assign(`/?${destination.toString()}#home`)}
 				>
 					この学期を開く
 				</button>
