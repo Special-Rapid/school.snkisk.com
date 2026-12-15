@@ -16,12 +16,14 @@ import { upload } from "../domain/document";
 import { emptyTerm, termId } from "../domain/term";
 import { termApi } from "./api";
 import { available, extract } from "./extract";
+import type { Diagnostics } from "./records";
 
 type Account = { owner: string; scope: string; expires: number };
 export type Bindings = {
 	DB: D1Database;
 	OPENAI_API_KEY?: string;
 	AI_ENABLED?: string;
+	IMPORT_METRICS?: Diagnostics;
 	AI_MONTHLY_USD?: string;
 	ASSETS: { fetch: (r: Request) => Promise<Response> };
 	AUTH_LIMIT: {

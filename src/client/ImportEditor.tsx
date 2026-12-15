@@ -69,6 +69,7 @@ export function ImportEditor(props: EditorProps) {
 	const { base } = props;
 	const [available, setAvailable] = useState(false);
 	const [rows, setRows] = useState<Row[]>([]);
+	const [original, setOriginal] = useState("");
 	const [text, setText] = useState("");
 	const [file, setFile] = useState<File>();
 	const [consent, agree] = useState(false);
@@ -99,6 +100,7 @@ export function ImportEditor(props: EditorProps) {
 			const payload = upload.safeParse({
 				id: crypto.randomUUID(),
 				consent: true,
+				analyticsNotice: true,
 				source: file
 					? { type: file.type, data: await encode(file) }
 					: { type: "text", text },
@@ -122,6 +124,7 @@ export function ImportEditor(props: EditorProps) {
 				report("候補がありません。書類を確認してください。");
 				return;
 			}
+			setOriginal(file ? "" : text);
 			setRows(items.map(row));
 			setFile(undefined);
 			setText("");
@@ -200,6 +203,9 @@ export function ImportEditor(props: EditorProps) {
 							<p>
 								氏名・学籍番号などを消し、送信できる書類だけを選んでください。原本はこのアプリには保存しません。OpenAI側では不正利用対策のために保存される場合があります。
 							</p>
+							<p>
+								読み取り精度の分析のため、候補の種類・学習に関する数値・空欄の有無だけを30日間保存します。管理者だけが確認でき、科目名・場所・原文は含みません。
+							</p>
 							<label className={s.check}>
 								<input
 									type="checkbox"
@@ -227,6 +233,12 @@ export function ImportEditor(props: EditorProps) {
 				<p>
 					原本と照合して、登録する行を選んでください。予定は登録済みの履修科目だけが対象です。
 				</p>
+				{original && (
+					<details>
+						<summary>入力した文章と照合する</summary>
+						<p className={s.original}>{original}</p>
+					</details>
+				)}
 				{rows.map((r, index) => {
 					const { entry, note } = review(base.data, r);
 					const patch = (values: Partial<Candidate & { target: string }>) => {
@@ -324,6 +336,22 @@ export function ImportEditor(props: EditorProps) {
 									</select>
 								</label>
 							)}
+							{r.kind === "subject" &&
+								(!r.required.trim() || !r.scheduled.trim()) && (
+									<p>
+										登録には
+										{[
+											!r.required.trim() && "必要時間",
+											!r.scheduled.trim() && "自コース実施時間",
+										]
+											.filter(Boolean)
+											.join("と")}
+										の入力が必要です。
+									</p>
+								)}
+							{r.kind === "subject" && !r.credits.trim() && (
+								<p>単位数は未入力です。原本に記載があれば入力してください。</p>
+							)}
 							<p>{note}</p>
 							<div className={s.tools}>
 								<label className={s.check}>
@@ -346,7 +374,10 @@ export function ImportEditor(props: EditorProps) {
 								</label>
 								<button
 									type="button"
-									onClick={() => setRows(rows.filter((item) => item !== r))}
+									onClick={() => {
+										if (rows.length === 1) setOriginal("");
+										setRows(rows.filter((item) => item !== r));
+									}}
 								>
 									候補から外す
 								</button>

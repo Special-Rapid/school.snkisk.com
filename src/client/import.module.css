@@ -49,3 +49,12 @@
 	height: 22px;
 	flex: none;
 }
+.original {
+	white-space: pre-wrap;
+	max-height: 12rem;
+	overflow: auto;
+}
+.stack summary {
+	cursor: pointer;
+	padding: 12px 0;
+}

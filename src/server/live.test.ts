@@ -610,3 +610,75 @@ test("provider refusals are distinct from uncertain usage and never echo provide
 	);
 	await attempt(500, { error }, "provider", reservation);
 });
+test("no metrics before notice, and a storage outage cannot trigger a second AI charge", async () => {
+	const { scope } = await enter();
+	let sends = 0,
+		writes = 0;
+	Object.assign(env, {
+		OPENAI_API_KEY: "fixture",
+		AI_MONTHLY_USD: "1",
+		AI_ENABLED: "1",
+		IMPORT_METRICS: {
+			put: async () => {
+				writes++;
+				throw Error("fixture");
+			},
+		},
+	});
+	const raw = {
+		items: [
+			{
+				kind: "subject",
+				name: "例",
+				credits: null,
+				required: 0,
+				scheduled: null,
+				limit: null,
+			},
+		],
+	};
+	for (const analyticsNotice of [undefined, true] as const) {
+		const input = upload.parse({
+			id: crypto.randomUUID(),
+			consent: true,
+			analyticsNotice,
+			source: { type: "text", text: "例" },
+		});
+		const res = await extract(
+			env,
+			scope,
+			input,
+			{ caller: "a", network: "b" },
+			async () => {
+				sends++;
+				return Response.json({
+					model,
+					status: "completed",
+					usage: { input_tokens: 100, output_tokens: 10 },
+					output: [
+						{
+							type: "message",
+							content: [{ type: "output_text", text: JSON.stringify(raw) }],
+						},
+					],
+				});
+			},
+		);
+		if (res.status === 429) {
+			expect(
+				await env.DB.prepare(
+					"SELECT strftime('%Y-%m','now')<>strftime('%Y-%m','now','+120 seconds') AS closed",
+				).first("closed"),
+			).toBe(1);
+			return;
+		}
+		expect(res.status).toBe(200);
+		expect(writes).toBe(analyticsNotice ? 1 : 0);
+		expect(
+			await env.DB.prepare("SELECT amount FROM ai_usage WHERE id=?")
+				.bind(input.id)
+				.first("amount"),
+		).toBe(120);
+	}
+	expect(sends).toBe(2);
+});
