@@ -1,0 +1,2 @@
+ALTER TABLE ai_usage ADD COLUMN started INTEGER;
+ALTER TABLE ai_usage ADD COLUMN outcome TEXT;

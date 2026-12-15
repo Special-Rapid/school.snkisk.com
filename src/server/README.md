@@ -91,9 +91,8 @@ records. Preserve the expanded reader and deletion scope during rollback.
 
 ## Document import
 
-Apply migration 0002 before enabling extraction. Use a dedicated OpenAI project
-with an enforced monthly spending limit and no unrelated callers. Set the same
-whole-dollar value in the Worker variable `AI_MONTHLY_USD`. Store
+Apply migrations through 0003 before enabling extraction. Set the shared
+whole-dollar monthly limit in the Worker variable `AI_MONTHLY_USD`. Store
 `OPENAI_API_KEY` only as a Worker secret. Check the pinned model, standard USD
 rates, context and output limits against [pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 before setting `AI_ENABLED` to `1`. Disable with `0` if pricing or routing changes.
@@ -104,10 +103,14 @@ month across accounts. D1 checks the active session, balance and request ID in
 one insert. New admissions pause for the final two minutes of each UTC month.
 We charge cached tokens at full price and round up to microdollars. Unknown
 outcomes retain the reservation. Explicit pre-inference rejections release their
-reservation. Two unresolved requests pause new submissions for that account or
-network address for the UTC month. This check runs inside the same insert,
-without allocating per-user money. Only unresolved entries retain keyed monthly
-tags for these checks. Settlement clears both tags and keeps the random request
+reservation. The same insert checks unresolved attempts by account or
+network address for the current UTC month. Two pause admission for ten minutes,
+three or four for one day, and five or more for one week from the latest attempt.
+Six unsettled attempts across the service within ten minutes pause admission
+until fewer remain in that window. Legacy rows without timestamps still count
+toward spending but do not trigger cooldowns. A retry requires a new explicit
+submission and a new request ID. Store only bounded outcome categories, never
+provider error text or source documents. Settlement clears both tags and keeps the random request
 ID, month, amount and settlement flag. Rotating the signing key resets matching
 but cannot reset the service budget. Shared networks can be affected. It is an admission guard, not an invoice.
 

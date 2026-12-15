@@ -254,7 +254,7 @@ export function live(origin: string) {
 			if (!available(c.env)) return c.body(null, 503);
 			const { scope, owner } = c.get("account");
 			if (!(await c.env.AUTH_LIMIT.limit({ key: `import:${owner}` })).success)
-				return c.body(null, 429);
+				return c.json({ reason: "rate" }, 429);
 			const parsed = upload.safeParse(await c.req.json().catch(() => null));
 			if (!parsed.success) return c.body(null, 400);
 			const address = c.req.header("CF-Connecting-IP") ?? "unknown";
