@@ -12,6 +12,37 @@ import s from "./import.module.css";
 import { type EditorProps, RecordDialog } from "./RecordDialog";
 import { request } from "./storage";
 
+function importMessage(reason: unknown, seconds: unknown) {
+	switch (reason) {
+		case "budget":
+			return "今月のAI読み取り予算の残りが不足しています。手入力で登録できます。";
+		case "cooldown": {
+			const minutes =
+				typeof seconds === "number" ? Math.max(1, Math.ceil(seconds / 60)) : 10;
+			return (
+				"AI読み取りの受付を一時停止しています。約" +
+				(minutes >= 60 ? `${Math.ceil(minutes / 60)}時間` : `${minutes}分`) +
+				"後にもう一度お試しください。手入力もできます。"
+			);
+		}
+		case "rate":
+			return "操作が続いたため、1分ほど待ってからお試しください。";
+		case "duplicate":
+			return "同じ送信をすでに受け付けました。重複して読み取りませんでした。";
+		case "quota":
+			return "OpenAI側の利用枠が不足しています。管理者の確認が必要です。手入力で登録できます。";
+		case "configuration":
+			return "AIの接続設定を確認する必要があります。管理者にお知らせください。";
+		case "provider_rate":
+			return "OpenAI側で受付を制限しています。時間をおいてお試しください。";
+		case "invalid_input":
+			return "書類を読み取れませんでした。ファイル形式や文章の長さを確認してください。";
+		case "candidates":
+			return "候補を取り出せませんでした。内容を短くしてお試しください。";
+		default:
+			return "AI読み取りを完了できませんでした。しばらく待つか、手入力で登録してください。";
+	}
+}
 function encode(file: File) {
 	return new Promise<string>((resolve, reject) => {
 		const reader = new FileReader();
@@ -43,6 +74,10 @@ export function ImportEditor(props: EditorProps) {
 	const [consent, agree] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [message, report] = useState("");
+	const notice = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (message) notice.current?.scrollIntoView({ block: "nearest" });
+	}, [message]);
 	const fileInput = useRef<HTMLInputElement>(null);
 	useEffect(() => {
 		request(base.id, {}, "/api/import")
@@ -77,13 +112,11 @@ export function ImportEditor(props: EditorProps) {
 				{ method: "POST", body: JSON.stringify(payload.data) },
 				"/api/import",
 			);
-			if (res.status === 429) {
-				report(
-					"利用上限に達したか、現在は受付を停止しています。手入力で登録できます。",
-				);
+			if (!res.ok) {
+				const failure = await res.json().catch(() => null);
+				report(importMessage(failure?.reason, failure?.seconds));
 				return;
 			}
-			if (!res.ok) throw Error();
 			const { items } = results.parse(await res.json());
 			if (!items.length) {
 				report("候補がありません。書類を確認してください。");
@@ -182,6 +215,9 @@ export function ImportEditor(props: EditorProps) {
 							>
 								{busy ? "読み取り中…" : "送信して候補を確認"}
 							</button>
+							<div ref={notice} role="status">
+								{message}
+							</div>
 						</fieldset>
 					) : (
 						<p>
@@ -328,7 +364,11 @@ export function ImportEditor(props: EditorProps) {
 				>
 					手入力の行を追加（{rows.length}/20）
 				</button>
-				<div role="status">{message}</div>
+				{(rows.length > 0 || !available) && (
+					<div ref={notice} role="status">
+						{message}
+					</div>
+				)}
 			</div>
 		</RecordDialog>
 	);

@@ -10,10 +10,13 @@ import { Miniflare } from "miniflare";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { upload } from "../domain/document";
 import { snapshot, termId } from "../domain/term";
-import { model, monthlyCap, reservation, reserve, settle } from "./budget";
+import { admit, model, monthlyCap, reservation, settle } from "./budget";
 import { extract } from "./extract";
 import { type Bindings, live } from "./live";
 
+async function reserve(...args: Parameters<typeof admit>) {
+	return !(await admit(...args));
+}
 const host = "school.snkisk.com",
 	origin = `https://${host}`;
 const app = live(origin);
@@ -34,8 +37,12 @@ beforeEach(async () => {
 			new URL("../../migrations/0001_school.sql", import.meta.url),
 			"utf8",
 		);
+	const migration = readFileSync(
+		new URL("../../migrations/0003_import_recovery.sql", import.meta.url),
+		"utf8",
+	);
 	await DB.batch(
-		schema
+		(schema + migration)
 			.split(";")
 			.filter((q) => q.trim())
 			.map((q) => DB.prepare(q)),
@@ -408,7 +415,7 @@ test("only send the selected source once; provider failure retains the reservati
 			return;
 		}
 		expect(result.status).toBe(200);
-		expect((await extract(env, scope, input, tags, send)).status).toBe(429);
+		expect((await extract(env, scope, input, tags, send)).status).toBe(409);
 		expect(calls).toBe(1);
 		const rejected = { ...input, id: crypto.randomUUID() };
 		expect(
@@ -476,4 +483,130 @@ test("outstanding attempts are bounded across sessions and shared addresses", as
 			.first(),
 	).toEqual({ caller: null, network: null });
 	expect(await attempt("retry", a, "a", "ip")).toBe(true);
+});
+
+test("legacy reservations still cost money but cannot lock out the caller", async () => {
+	const { scope } = await enter(),
+		db = env.DB;
+	await db
+		.prepare(
+			"INSERT INTO ai_usage (id,month,amount,caller,network) VALUES ('legacy1',strftime('%Y-%m','now'),?1,'a','b'),('legacy2',strftime('%Y-%m','now'),?1,'a','b')",
+		)
+		.bind(reservation)
+		.run();
+	if (
+		await db
+			.prepare(
+				"SELECT strftime('%Y-%m','now')<>strftime('%Y-%m','now','+120 seconds') AS closed",
+			)
+			.first("closed")
+	)
+		return;
+	const attempt = (id: string, cap = 10 * reservation) =>
+		admit(db, id, scope, cap, "a", "b");
+	expect(await (await attempt("short", 3 * reservation - 1))?.json()).toEqual({
+		reason: "budget",
+	});
+	expect(await attempt("first", 3 * reservation)).toBeUndefined();
+	expect((await attempt("first"))?.status).toBe(409);
+	const burst = await Promise.all([attempt("second"), attempt("third")]);
+	expect(burst.filter((x) => !x)).toHaveLength(1);
+	expect(await burst.find(Boolean)?.json()).toMatchObject({
+		reason: "cooldown",
+	});
+	const age = async (seconds: number) =>
+		db
+			.prepare(
+				"UPDATE ai_usage SET started=unixepoch()-? WHERE started IS NOT NULL",
+			)
+			.bind(seconds)
+			.run();
+	await age(600);
+	expect(await attempt("retry")).toBeUndefined();
+	await age(601);
+	expect((await attempt("early"))?.status).toBe(429);
+	await age(86400);
+	expect(await attempt("retry2")).toBeUndefined();
+	expect(
+		await db
+			.prepare("SELECT sum(amount) AS total FROM ai_usage")
+			.first("total"),
+	).toBe(6 * reservation);
+});
+test("provider refusals are distinct from uncertain usage and never echo provider content", async () => {
+	const { scope } = await enter();
+	Object.assign(env, {
+		OPENAI_API_KEY: "fixture",
+		AI_MONTHLY_USD: "2",
+		AI_ENABLED: "1",
+	});
+	const attempt = async (
+		status: number,
+		data: unknown,
+		reason: string,
+		expected: number,
+	) => {
+		const input = upload.parse({
+			id: crypto.randomUUID(),
+			consent: true,
+			source: { type: "text", text: "架空" },
+		});
+		const res = await extract(
+			env,
+			scope,
+			input,
+			{ caller: "a", network: "b" },
+			async () => Response.json(data, { status }),
+		);
+		if (res.status === 429) {
+			expect(
+				await env.DB.prepare(
+					"SELECT strftime('%Y-%m','now')<>strftime('%Y-%m','now','+120 seconds') AS closed",
+				).first("closed"),
+			).toBe(1);
+			return;
+		}
+		expect(await res.json()).toEqual({ reason });
+		expect(
+			await env.DB.prepare("SELECT amount FROM ai_usage WHERE id=?")
+				.bind(input.id)
+				.first("amount"),
+		).toBe(expected);
+	};
+	const error = {
+		type: "insufficient_quota",
+		code: "insufficient_quota",
+		message: "private",
+	};
+	await attempt(429, { error }, "quota", 0);
+	await attempt(
+		429,
+		{ error: { ...error, code: "rate_limit_exceeded" } },
+		"provider_rate",
+		0,
+	);
+	await attempt(
+		401,
+		{ error: { type: "invalid_request_error" } },
+		"configuration",
+		0,
+	);
+	await attempt(
+		200,
+		{
+			model,
+			status: "completed",
+			usage: { input_tokens: 100, output_tokens: 10 },
+			output: null,
+		},
+		"candidates",
+		120,
+	);
+	await attempt(
+		429,
+		{ error, usage: { input_tokens: 10 } },
+		"provider_rate",
+		reservation,
+	);
+	await attempt(500, { error }, "provider", reservation);
 });

@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { extraction, results, type Upload } from "../domain/document";
 import {
+	admit,
 	finalize,
 	model,
 	monthlyCap,
 	outputLimit,
-	reserve,
 	settle,
 } from "./budget";
 import type { Bindings } from "./live";
@@ -22,6 +22,8 @@ const response = z.object({
 	model: z.literal(model),
 	status: z.string(),
 	usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }),
+});
+const messages = z.object({
 	output: z.array(
 		z.object({
 			type: z.string(),
@@ -62,17 +64,16 @@ export async function extract(
 			},
 		},
 	});
-	if (
-		!(await reserve(
-			env.DB,
-			input.id,
-			scope,
-			monthlyCap(env.AI_MONTHLY_USD),
-			tags.caller,
-			tags.network,
-		))
-	)
-		return new Response(null, { status: 429 });
+	const denied = await admit(
+		env.DB,
+		input.id,
+		scope,
+		monthlyCap(env.AI_MONTHLY_USD),
+		tags.caller,
+		tags.network,
+	);
+	if (denied) return denied;
+	let stage = "transport";
 	try {
 		const res = await send("https://api.openai.com/v1/responses", {
 			method: "POST",
@@ -84,34 +85,58 @@ export async function extract(
 			redirect: "error",
 			signal: AbortSignal.timeout(60000),
 		});
+		stage = "provider";
 		if (!res.ok) {
-			// Release only explicit pre-inference rejection. Ambiguous failures stay reserved.
-			if ([400, 401, 403, 413, 415, 422].includes(res.status)) {
-				const rejection = z.object({
-					error: z.object({
-						type: z.enum([
-							"invalid_request_error",
-							"authentication_error",
-							"permission_error",
-						]),
-					}),
+			const error = z
+				.object({
+					error: z.object({ type: z.string(), code: z.string().nullish() }),
 					usage: z.null().optional(),
 					id: z.never().optional(),
-				});
-				if (rejection.safeParse(await res.json()).success)
-					await finalize(env.DB, input.id, 0);
-			}
+				})
+				.safeParse(await res.json().catch(() => null));
+			const code = error.data?.error.code ?? "";
+			const type = error.data?.error.type ?? "";
+			const quota = [
+				"insufficient_quota",
+				"billing_hard_limit_reached",
+				"api_key_spend_limit_exceeded",
+				"project_usage_limit_exceeded",
+				"organization_usage_limit_exceeded",
+			].includes(code);
+			const rejected =
+				([400, 401, 403, 404, 413, 415, 422].includes(res.status) &&
+					[
+						"invalid_request_error",
+						"authentication_error",
+						"permission_error",
+					].includes(type)) ||
+				(res.status === 429 && (quota || code === "rate_limit_exceeded"));
+			stage =
+				res.status === 429
+					? quota
+						? "quota"
+						: "provider_rate"
+					: [401, 403, 404].includes(res.status)
+						? "configuration"
+						: res.status === 400
+							? "invalid_input"
+							: "provider";
+			if (rejected) await finalize(env.DB, input.id, 0, stage);
 			throw Error();
 		}
-		const data = response.parse(await res.json());
+		stage = "response";
+		const raw = await res.json();
+		const data = response.parse(raw);
 		await settle(
 			env.DB,
 			input.id,
 			data.usage.input_tokens,
 			data.usage.output_tokens,
 		);
-		const parts = data.output
-			.filter((item) => item.type === "message")
+		stage = "candidates";
+		const parts = messages
+			.parse(raw)
+			.output.filter((item) => item.type === "message")
 			.flatMap((item) => item.content ?? []);
 		if (
 			data.status !== "completed" ||
@@ -122,6 +147,11 @@ export async function extract(
 			throw Error();
 		return Response.json(results.parse(JSON.parse(parts[0].text)));
 	} catch {
-		return new Response(null, { status: 502 });
+		await env.DB.prepare(
+			"UPDATE ai_usage SET outcome=? WHERE id=? AND settled=0",
+		)
+			.bind(stage, input.id)
+			.run();
+		return Response.json({ reason: stage }, { status: 502 });
 	}
 }

@@ -13,7 +13,30 @@ export function monthlyCap(value?: string) {
 const cost = (input: number, output: number) =>
 	Math.ceil((input * 3 + output * 18) / 4);
 export const reservation = cost(inputLimit, outputLimit);
-export async function reserve(
+// Rows from before migration 0003 remain in the monthly sum. Only new
+// reservations carry reliable timing for the cooldown.
+const eligibility = `WITH clock AS (
+ SELECT unixepoch() AS now, strftime('%Y-%m','now') AS month
+), pending AS (
+ SELECT started, (caller=?1 OR network=?2) AS related
+ FROM ai_usage, clock
+ WHERE ai_usage.month=clock.month AND settled=0 AND started IS NOT NULL
+), waits AS (
+ SELECT max(started) + CASE WHEN count(*)>=5 THEN 604800
+ WHEN count(*)>=3 THEN 86400 WHEN count(*)>=2 THEN 600 ELSE 0 END AS until
+ FROM pending WHERE related
+ UNION ALL
+ SELECT max(started)+600 FROM pending WHERE started>unixepoch()-600 HAVING count(*)>=6
+)
+SELECT CASE
+ WHEN NOT EXISTS (SELECT 1 FROM accounts WHERE scope=?3 AND expires>now) THEN -1
+ WHEN EXISTS (SELECT 1 FROM ai_usage WHERE id=?4) THEN -2
+ WHEN clock.month<>strftime('%Y-%m','now','+120 seconds') THEN 120
+ WHEN (SELECT coalesce(sum(amount),0) FROM ai_usage WHERE ai_usage.month=clock.month)>?5 THEN -3
+ ELSE max(0,coalesce((SELECT max(until) FROM waits),0)-now)
+ END AS delay, now, month FROM clock`;
+
+export async function admit(
 	db: D1Database,
 	id: string,
 	scope: string,
@@ -21,27 +44,27 @@ export async function reserve(
 	caller: string,
 	network: string,
 ) {
+	const args = [caller, network, scope, id, cap - reservation] as const;
 	const row = await db
-		.prepare(`INSERT INTO ai_usage (id,month,amount,caller,network)
- SELECT ?,strftime('%Y-%m','now'),?,?,?
- WHERE EXISTS (SELECT 1 FROM accounts WHERE scope=? AND expires>unixepoch())
- AND strftime('%Y-%m','now')=strftime('%Y-%m','now','+120 seconds')
- AND (SELECT count(*) FROM ai_usage WHERE month=strftime('%Y-%m','now')
- AND settled=0 AND (caller=? OR network=?))<2
- AND (SELECT coalesce(sum(amount),0) FROM ai_usage WHERE month=strftime('%Y-%m','now'))<=?
+		.prepare(`INSERT INTO ai_usage (id,month,amount,caller,network,started)
+ SELECT ?4,month,?6,?1,?2,now FROM (${eligibility}) WHERE delay=0
  ON CONFLICT(id) DO NOTHING RETURNING amount`)
-		.bind(
-			id,
-			reservation,
-			caller,
-			network,
-			scope,
-			caller,
-			network,
-			cap - reservation,
-		)
+		.bind(...args, reservation)
 		.first();
-	return !!row;
+	if (row) return;
+	// Diagnostic only. No request may be sent based on this later read.
+	const delay = await db
+		.prepare(eligibility)
+		.bind(...args)
+		.first<number>("delay");
+	if (delay === -1) return new Response(null, { status: 401 });
+	if (delay === -2)
+		return Response.json({ reason: "duplicate" }, { status: 409 });
+	if (delay === -3) return Response.json({ reason: "budget" }, { status: 429 });
+	return Response.json(
+		{ reason: "cooldown", seconds: Math.max(1, delay ?? 1) },
+		{ status: 429 },
+	);
 }
 export async function settle(
 	db: D1Database,
@@ -60,11 +83,16 @@ export async function settle(
 		return;
 	await finalize(db, id, cost(input, output));
 }
-export async function finalize(db: D1Database, id: string, amount: number) {
+export async function finalize(
+	db: D1Database,
+	id: string,
+	amount: number,
+	outcome = "usage",
+) {
 	await db
 		.prepare(
-			"UPDATE ai_usage SET amount=?,settled=1,caller=NULL,network=NULL WHERE id=? AND settled=0",
+			"UPDATE ai_usage SET amount=?,outcome=?,settled=1,caller=NULL,network=NULL WHERE id=? AND settled=0",
 		)
-		.bind(amount, id)
+		.bind(amount, outcome, id)
 		.run();
 }
