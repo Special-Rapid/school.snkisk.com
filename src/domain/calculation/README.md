@@ -28,3 +28,14 @@ shortfall elsewhere. Retain the raw attendance total too.
 - The two forecasts can differ when the calendar is incomplete, a class is ongoing, attendance has yet to be determined or a future class is in another course. No submission, exemption or official credit is inferred from an estimate.
 
 Run `npm test` for the [term examples and boundary cases](progress.test.ts).
+
+## Coursework
+
+Record cumulative counts with 0 ≤ recognized ≤ submitted ≤ completed.
+Remaining submissions are the capped provisional estimate minus submitted,
+floored at zero. Submitted minus recognized is still awaiting a decision.
+Subtract only recognized units from the actual shortfall, capped by the
+known exemption limit and the subject's shortfall. With no limit set, use
+the entered recognition and flag the unknown limit. Preserve excess counts
+when the estimate falls. Never transfer them to another subject. Sum only
+after calculating each subject. See [worked cases](../work.test.ts).

@@ -11,6 +11,7 @@ import { createRoot } from "react-dom/client";
 import { japanTime } from "../domain/lesson";
 import { type Change, type Snapshot, termName } from "../domain/term";
 import { AttendanceEditor, AttendanceList } from "./Attendance";
+import { Gate, SessionControls } from "./Gate";
 import { Home } from "./Home";
 import { LessonEditor } from "./LessonEditor";
 import { type CalendarView, Schedule } from "./Schedule";
@@ -88,7 +89,7 @@ function success(change: Change) {
 			return "科目を削除しました";
 	}
 }
-function App() {
+function App({ scope }: { scope?: string }) {
 	const [page, setPage] = useState(currentPage);
 	const now = useClock();
 	const today = now.slice(0, 10);
@@ -160,6 +161,7 @@ function App() {
 				<div className={s.bar}>
 					<img src="/mark.svg" width="40" height="40" alt="" />
 					<strong>Schooling Manager</strong>
+					{scope && <SessionControls scope={scope} />}
 					<span>
 						<CalendarDays size={17} />
 						{termName}
@@ -288,11 +290,21 @@ function App() {
 				</div>
 				<footer>
 					<Monitor size={16} />
-					ローカル試作版 · 架空のデータでお試しください。
+					{scope
+						? "個人用の試算です。正式な認定結果は学校で確認してください。"
+						: "ローカル試作版 · 架空のデータでお試しください。"}
+					{scope && <SessionControls scope={scope} remove />}
 				</footer>
 			</main>
 		</>
 	);
 }
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<App />);
+if (root)
+	createRoot(root).render(
+		import.meta.env.PROD ? (
+			<Gate>{(scope) => <App key={scope} scope={scope} />}</Gate>
+		) : (
+			<App />
+		),
+	);
