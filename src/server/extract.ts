@@ -82,7 +82,8 @@ export async function extract(
 				Authorization: `Bearer ${env.OPENAI_API_KEY}`,
 			},
 			body,
-			redirect: "error",
+			// Workers rejects "error". Keep redirects as non-OK responses.
+			redirect: "manual",
 			signal: AbortSignal.timeout(60000),
 		});
 		stage = "provider";
