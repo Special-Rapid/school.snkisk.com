@@ -29,6 +29,7 @@ export const fileTypes = [
 export const upload = z.strictObject({
 	id: z.uuid(),
 	consent: z.literal(true),
+	analyticsNotice: z.literal(true).optional(),
 	source: z.discriminatedUnion("type", [
 		z.strictObject({
 			type: z.literal("text"),

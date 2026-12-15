@@ -32,7 +32,7 @@ test("workerd sends a reserved request and never follows provider redirects", as
 				path: "entry.js",
 				contents: `import {extract} from "./extract.js";
 export default {fetch(request,env){
-return extract(env,"test",{id:crypto.randomUUID(),consent:true,source:{type:"text",text:"数学"}},{caller:"a",network:"b"});
+return extract(env,"test",{id:crypto.randomUUID(),consent:true,analyticsNotice:true,source:{type:"text",text:"数学Ⅰ　２単位　必要時間４時間　自コース実施時間６時間"}},{caller:"a",network:"b"});
 }}`,
 			},
 			{ type: "ESModule", path: "extract.js", contents: code },
@@ -43,6 +43,7 @@ return extract(env,"test",{id:crypto.randomUUID(),consent:true,source:{type:"tex
 			OPENAI_API_KEY: "fixture",
 		},
 		d1Databases: ["DB"],
+		kvNamespaces: ["IMPORT_METRICS"],
 		outboundService: async (req: { url: string }) => {
 			calls.push(req.url);
 			if (calls.length === 2)
@@ -54,7 +55,12 @@ return extract(env,"test",{id:crypto.randomUUID(),consent:true,source:{type:"tex
 				output: [
 					{
 						type: "message",
-						content: [{ type: "output_text", text: '{"items":[]}' }],
+						content: [
+							{
+								type: "output_text",
+								text: '{"items":[{"kind":"subject","name":"数学Ⅰ","credits":2,"required":4,"scheduled":6,"limit":null}]}',
+							},
+						],
 					},
 				],
 			});
@@ -93,7 +99,32 @@ return extract(env,"test",{id:crypto.randomUUID(),consent:true,source:{type:"tex
 			return;
 		const first = await worker.dispatchFetch("https://school.example/");
 		expect(first.status).toBe(200);
-		expect(await first.json()).toEqual({ items: [] });
+		expect(await first.json()).toMatchObject({
+			items: [
+				{
+					name: "数学Ⅰ",
+					credits: "2",
+					required: "4",
+					scheduled: "6",
+					limit: "",
+				},
+			],
+		});
+		const kv = await worker.getKVNamespace("IMPORT_METRICS");
+		const { keys } = await kv.list();
+		expect(keys).toHaveLength(1);
+		expect(keys[0].name).toMatch(/^[0-9a-f-]{36}$/);
+		expect(keys[0].expiration).toBeCloseTo(Date.now() / 1000 + 2592000, -1);
+		expect(await kv.get(keys[0].name, "json")).toEqual([
+			{
+				kind: "subject",
+				credits: 2,
+				required: 4,
+				scheduled: 6,
+				limit: null,
+				missingName: false,
+			},
+		]);
 		const second = await worker.dispatchFetch("https://school.example/");
 		expect(second.status).toBe(502);
 		expect(calls).toEqual(Array(2).fill("https://api.openai.com/v1/responses"));

@@ -118,3 +118,20 @@ The Worker requests structured output with storage disabled. Originals stay
 out of application storage. Provider abuse monitoring may still retain data.
 Review and correct candidates before selecting them. Changes go through the
 same term validation and conditional update as a single manual edit.
+
+### Import quality
+
+Every supported source uses the same AI request. The provider schema separates
+enrollment totals from individual events. Unknown numbers are null and remain
+blank for review. The original pasted text remains in the editor until all
+candidates are removed or the editor closes.
+
+Bind a dedicated private Workers KV namespace as `IMPORT_METRICS`. Only
+authorized Cloudflare administrators should have KV access. The app exposes no
+read route. After the notice is shown, each validated, nonempty AI response
+generates a random key independent of the account and usage ledger. Each
+summary contains only a fixed kind, bounded academic numbers and missing-field
+indicators. Null means missing. Out-of-range numbers are replaced by a marker.
+No source, names, locations, dates, times, identifiers or provider messages
+are copied. Values expire 30 days after extraction. The app does not retry a
+failed metrics write or alter budget settlement because of it.
