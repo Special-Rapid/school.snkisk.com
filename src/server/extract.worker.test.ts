@@ -135,7 +135,7 @@ return extract(env,"test",{id:crypto.randomUUID(),consent:true,analyticsNotice:t
 					.all()
 			).results,
 		).toEqual([
-			{ settled: 1, amount: 120 },
+			{ settled: 1, amount: 18 },
 			{ settled: 0, amount: reservation },
 		]);
 	} finally {

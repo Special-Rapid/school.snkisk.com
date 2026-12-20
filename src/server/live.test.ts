@@ -313,6 +313,7 @@ test("one monthly pool across two accounts, atomic last slot and conservative fa
 	expect(monthlyCap("-1")).toBe(0);
 	expect(monthlyCap("1e3")).toBe(0);
 	expect(monthlyCap("1")).toBe(1000000);
+	expect(model).toBe("gpt-6-luna");
 	expect(reservation).toBe(318432);
 	await db
 		.prepare(
@@ -351,12 +352,12 @@ test("one monthly pool across two accounts, atomic last slot and conservative fa
 	expect(await amount()).toBe(reservation);
 	await settle(db, id, 101, 2);
 	await settle(db, id, 1, 1);
-	expect(await amount()).toBe(85);
+	expect(await amount()).toBe(14);
 	expect(
-		await reserve(db, "c", a.scope, reservation + 84, "account", "network"),
+		await reserve(db, "c", a.scope, reservation + 13, "account", "network"),
 	).toBe(false);
 	expect(
-		await reserve(db, "d", b.scope, reservation + 85, "account", "network"),
+		await reserve(db, "d", b.scope, reservation + 14, "account", "network"),
 	).toBe(true);
 });
 test("only send the selected source once; provider failure retains the reservation", async () => {
@@ -383,6 +384,8 @@ test("only send the selected source once; provider failure retains the reservati
 		const send: typeof fetch = async (_url, init) => {
 			calls++;
 			const body = JSON.parse(String(init?.body));
+			expect(body.model).toBe("gpt-6-luna");
+			expect(body.reasoning).toEqual({ effort: "none" });
 			expect(body.store).toBe(false);
 			expect(body.text.format.strict).toBe(true);
 			expect(body.input[0].content[0].type).toBe(
@@ -573,6 +576,22 @@ test("provider refusals are distinct from uncertain usage and never echo provide
 				.first("amount"),
 		).toBe(expected);
 	};
+	for (const [input_tokens, total] of [
+		[272000, 34001],
+		[272001, 68001],
+	] as const) {
+		await attempt(
+			200,
+			{
+				model,
+				status: "completed",
+				usage: { input_tokens, output_tokens: 1 },
+				output: null,
+			},
+			"candidates",
+			total,
+		);
+	}
 	const error = {
 		type: "insufficient_quota",
 		code: "insufficient_quota",
@@ -600,7 +619,7 @@ test("provider refusals are distinct from uncertain usage and never echo provide
 			output: null,
 		},
 		"candidates",
-		120,
+		18,
 	);
 	await attempt(
 		429,
@@ -678,7 +697,7 @@ test("no metrics before notice, and a storage outage cannot trigger a second AI 
 			await env.DB.prepare("SELECT amount FROM ai_usage WHERE id=?")
 				.bind(input.id)
 				.first("amount"),
-		).toBe(120);
+		).toBe(18);
 	}
 	expect(sends).toBe(2);
 });

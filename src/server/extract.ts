@@ -58,6 +58,7 @@ export async function extract(
 		model,
 		store: false,
 		service_tier: "default",
+		reasoning: { effort: "none" },
 		max_output_tokens: outputLimit,
 		instructions: prompt,
 		input: [{ role: "user", content: [content(input.source)] }],

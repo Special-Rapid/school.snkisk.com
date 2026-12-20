@@ -94,14 +94,14 @@ records. Preserve the expanded reader and deletion scope during rollback.
 Apply migrations through 0003 before enabling extraction. Set the shared
 whole-dollar monthly limit in the Worker variable `AI_MONTHLY_USD`. Store
 `OPENAI_API_KEY` only as a Worker secret. Check the pinned model, standard USD
-rates, context and output limits against [pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+rates, context and output limits against [pricing](https://developers.openai.com/api/docs/models/gpt-6-luna)
 before setting `AI_ENABLED` to `1`. Disable with `0` if pricing or routing changes.
 Leave the ledger and the reader for import history in place during rollback.
 
 Each new request reserves the maximum estimated cost against one UTC calendar
 month across accounts. D1 checks the active session, balance and request ID in
 one insert. New admissions pause for the final two minutes of each UTC month.
-We charge cached tokens at full price and round up to microdollars. Unknown
+Budget all inputs as cache writes. Up to 272,000 input tokens use USD 0.125/M input and 0.50/M output. Above that threshold use USD 0.25/M and 0.75/M for the entire request. The existing reservation covers even the full 1,050,000-token context at these rates with the configured output cap. Round up to microdollars. Unknown
 outcomes retain the reservation. Explicit pre-inference rejections release their
 reservation. The same insert checks unresolved attempts by account or
 network address for the current UTC month. Two pause admission for ten minutes,

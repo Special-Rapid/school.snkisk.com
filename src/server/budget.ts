@@ -1,8 +1,8 @@
 import type { D1Database } from "@cloudflare/workers-types";
 
 // Integer microdollars. Price per 1M tokens, standard service, no tools.
-// https://developers.openai.com/api/docs/models/gpt-5.4-mini
-export const model = "gpt-5.4-mini-2026-03-17";
+// https://developers.openai.com/api/docs/models/gpt-6-luna
+export const model = "gpt-6-luna";
 export const outputLimit = 4096;
 const inputLimit = 400000;
 export function monthlyCap(value?: string) {
@@ -11,8 +11,11 @@ export function monthlyCap(value?: string) {
 		: 0;
 }
 const cost = (input: number, output: number) =>
-	Math.ceil((input * 3 + output * 18) / 4);
-export const reservation = cost(inputLimit, outputLimit);
+	Math.ceil(
+		input > 272000 ? (input + output * 3) / 4 : (input + output * 4) / 8,
+	);
+// Keep the existing hold for uncertain outcomes, including oversized inputs.
+export const reservation = 318432;
 // Rows from before migration 0003 remain in the monthly sum. Only new
 // reservations carry reliable timing for the cooldown.
 const eligibility = `WITH clock AS (
