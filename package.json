@@ -3,11 +3,12 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"check": "biome check src vite.config.ts package.json tsconfig.json",
+		"check": "biome check src qa vite.config.ts package.json tsconfig.json",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run src/",
 		"build": "vite build",
 		"verify": "npm run check && npm run typecheck && npm test && npm run build",
+		"qa:import": "node qa/import.mts",
 		"dev": "vite --host 127.0.0.1"
 	},
 	"devDependencies": {
@@ -18,6 +19,7 @@
 		"@types/react": "19.3.3",
 		"@types/react-dom": "19.3.0",
 		"miniflare": "4.20260730.0",
+		"playwright": "1.64.0",
 		"typescript": "7.0.2",
 		"vite": "8.4.3",
 		"vitest": "5.1.2"
