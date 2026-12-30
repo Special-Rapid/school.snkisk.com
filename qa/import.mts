@@ -202,6 +202,26 @@ try {
 		await page.goto(origin);
 		await button("科目").click();
 		await button("書類から取り込む").click();
+		const dialog = page.getByRole("dialog");
+		if (index === 0) {
+			const text = dialog.locator("textarea");
+			await text.fill("合成サンプル");
+			for (const useEscape of [true, false]) {
+				await text.press("Escape");
+				const back = dialog.getByRole("button", { name: "戻る", exact: true });
+				await back.waitFor();
+				if (useEscape) await page.keyboard.press("Escape");
+				else await back.click();
+				await back.waitFor({ state: "hidden" });
+				assert(await text.evaluate((el) => document.activeElement === el));
+				assert.equal(await text.inputValue(), "合成サンプル");
+			}
+			const register = dialog.getByRole("button", { name: "0件を登録" });
+			await register.press("Escape");
+			await dialog.getByRole("button", { name: "戻る", exact: true }).click();
+			assert(await register.evaluate((el) => el === document.activeElement));
+			await text.fill("");
+		}
 		await page
 			.locator("input[type=file]")
 			.setInputFiles({ name: `sample.${ext}`, mimeType, buffer });
@@ -223,7 +243,15 @@ try {
 			await selection.check();
 			await button("1件を登録").click();
 		}
-		if (index === 1) await button("保存結果を再確認").click();
+		if (index === 1) {
+			await button("保存結果を再確認").waitFor();
+			await page.keyboard.press("Escape");
+			await dialog.getByRole("button", { name: "戻る", exact: true }).click();
+			assert(
+				await dialog.evaluate((el) => el.contains(document.activeElement)),
+			);
+			await button("保存結果を再確認").click();
+		}
 		await button("1件を取り込みました").waitFor();
 		const stored = await db
 			.prepare("SELECT version,data FROM terms")
@@ -236,6 +264,16 @@ try {
 		assert.equal(calls, index + 1);
 		assert.equal(data.subjects.length, index + 1);
 		assert.equal(data.subjects.at(-1).name, name);
+		if (index === 0) {
+			await button(name).click();
+			const remove = dialog.getByRole("button", { name: "削除", exact: true });
+			await remove.press("Enter");
+			await dialog.getByRole("button", { name: "戻る", exact: true }).click();
+			assert(await remove.evaluate((el) => document.activeElement === el));
+			await page.keyboard.press("Escape");
+			await dialog.waitFor({ state: "hidden" });
+			assert.equal(writes, 2);
+		}
 		console.log(mimeType, "registration verified");
 	}
 	const ledger = await db.prepare("SELECT amount,settled FROM ai_usage").all();

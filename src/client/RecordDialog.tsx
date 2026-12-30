@@ -48,6 +48,9 @@ export function RecordDialog({
 }: Props) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const prompt = useRef<HTMLDivElement>(null);
+	const previousFocus = useRef<HTMLElement | "delete" | "save" | null>(null);
+	const saveButton = useRef<HTMLButtonElement>(null);
+	const removeButton = useRef<HTMLButtonElement>(null);
 	const lock = useRef(false);
 	const [busy, setBusy] = useState(false);
 	const [result, setResult] = useState<Result>();
@@ -75,17 +78,54 @@ export function RecordDialog({
 		window.addEventListener("beforeunload", guard);
 		return () => window.removeEventListener("beforeunload", guard);
 	}, [dirty, busy, uncertain]);
-	useEffect(() => {
-		if (confirm || result) prompt.current?.focus();
+	useLayoutEffect(() => {
+		if (confirm) {
+			prompt.current?.focus();
+			return;
+		}
+		const previous =
+			previousFocus.current === "delete"
+				? removeButton.current
+				: previousFocus.current === "save"
+					? saveButton.current
+					: previousFocus.current;
+		previousFocus.current = null;
+		if (result) prompt.current?.focus();
+		else if (previous) {
+			const el = dialog.current;
+			if (el?.contains(previous)) previous.focus({ preventScroll: true });
+			if (!el?.contains(previous) || document.activeElement !== previous)
+				el?.focus();
+			else {
+				const field = previous.getBoundingClientRect();
+				const bounds = el.getBoundingClientRect();
+				if (field.top < bounds.top + 8 || field.bottom > bounds.bottom - 8)
+					previous.scrollIntoView({ block: "center", inline: "nearest" });
+			}
+		}
 	}, [confirm, result]);
+	function cancelConfirmation() {
+		if (confirm === "delete") previousFocus.current = "delete";
+		setConfirm(undefined);
+	}
 	function exit() {
 		if (lock.current) return;
 		if (confirm) {
-			setConfirm(undefined);
+			cancelConfirmation();
 			return;
 		}
-		if (dirty || uncertain) setConfirm("discard");
-		else onClose(latest);
+		if (dirty || uncertain) {
+			const active = document.activeElement;
+			previousFocus.current =
+				active === saveButton.current
+					? "save"
+					: active === removeButton.current
+						? "delete"
+						: active instanceof HTMLElement
+							? active
+							: dialog.current;
+			setConfirm("discard");
+		} else onClose(latest);
 	}
 	async function submit() {
 		if (lock.current || latest || confirm === "discard") return;
@@ -127,6 +167,18 @@ export function RecordDialog({
 			ref={dialog}
 			className={compact ? s.compact : undefined}
 			aria-labelledby="editor-title"
+			onKeyDown={(e) => {
+				// Repeated native Escape requests can produce a non-cancelable close.
+				if (
+					e.key !== "Escape" ||
+					e.defaultPrevented ||
+					e.nativeEvent.isComposing ||
+					e.nativeEvent.keyCode === 229
+				)
+					return;
+				e.preventDefault();
+				if (!e.repeat) exit();
+			}}
 			onCancel={(e) => {
 				e.preventDefault();
 				exit();
@@ -183,7 +235,7 @@ export function RecordDialog({
 									<button
 										type="button"
 										disabled={busy}
-										onClick={() => setConfirm(undefined)}
+										onClick={cancelConfirmation}
 									>
 										戻る
 									</button>
@@ -246,6 +298,7 @@ export function RecordDialog({
 								<p>{deletion.blocked}</p>
 							) : (
 								<button
+									ref={removeButton}
 									className={s.remove}
 									type="button"
 									disabled={busy}
@@ -257,6 +310,7 @@ export function RecordDialog({
 							))}
 						<button
 							type="submit"
+							ref={saveButton}
 							className={s.save}
 							disabled={busy || (!dirty && (!!deletion || !!disableUnchanged))}
 						>
