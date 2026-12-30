@@ -121,6 +121,13 @@ same term validation and conditional update as a single manual edit.
 
 ### Import quality
 
+Run `npm run verify` to build the client, then install Chromium with
+`npx --no-install playwright install --with-deps chromium` and run
+`npm run qa:import`. The test uses synthetic PDF, PNG and JPEG files, a mock
+provider and ephemeral Miniflare storage. It checks consent, candidate review,
+conflict recovery, lost acknowledgements, settlement and metric expiry settings.
+It does not measure recognition accuracy or exercise production accounts.
+
 Every supported source uses the same AI request. The provider schema separates
 enrollment totals from individual events. Unknown numbers are null and remain
 blank for review. The original pasted text remains in the editor until all
